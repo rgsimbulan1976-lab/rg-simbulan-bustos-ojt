@@ -669,18 +669,6 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   .report-preview-table { width: 100%; min-width: 0; }
   .report-preview-table th,.report-preview-table td { padding: 5px; white-space: normal; }
 }
-.department-proof-upload p {
-  margin: -2px 0 12px;
-  color: var(--muted);
-  font-size: .82rem;
-}
-
-.department-proof-upload small:not(.field-error) {
-  display: inline-block;
-  margin-left: 10px;
-  color: var(--muted);
-}
-
 .department-progress-view {
   display: block;
   margin: 0;
