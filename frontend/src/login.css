@@ -42,6 +42,7 @@ input:focus { border-color: #1d9b48; box-shadow: 0 0 0 4px rgb(29 155 72 / 15%);
 .login-message { margin: -.25rem 0 1.25rem; padding: .7rem .85rem; border-radius: .65rem; font-size: .9rem; font-weight: 650; }
 .login-message.success { color: #0d5e2a; background: #e5f7eb; }
 .login-message.error { color: #a51d2d; background: #fdebed; }
+.login-message.info { color: #244e78; background: #eaf3fc; }
 
 @media (max-width: 1280px) {
   .image-copy { width: min(38rem, 46vw); padding: 3.5rem; transform: translateY(-1.5rem); }

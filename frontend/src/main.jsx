@@ -12,6 +12,7 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loginMessage, setLoginMessage] = useState('')
+  const [messageType, setMessageType] = useState('error')
   const [isLoggedIn, setIsLoggedIn] = useState(false)
 
   useEffect(() => {
@@ -25,18 +26,29 @@ function App() {
 
     if (isSupabaseConfigured) {
       setLoginMessage('Signing in…')
-      const { data, error } = await supabase.auth.signInWithPassword({ email: username.trim(), password })
-      if (error || !data.user) {
+      setMessageType('info')
+      try {
+        const { data, error } = await supabase.auth.signInWithPassword({ email: username.trim(), password })
+        if (error || !data.user) {
+          setIsLoggedIn(false)
+          setMessageType('error')
+          setLoginMessage(error?.message === 'Invalid login credentials'
+            ? 'Invalid email or password. Confirm the email and that this account belongs to the configured Supabase project.'
+            : error?.message || 'Unable to sign in.')
+          return
+        }
+        const role = data.user.app_metadata?.role || data.user.user_metadata?.role || 'secretary'
+        sessionStorage.setItem(SESSION_KEY, 'active')
+        sessionStorage.setItem('rgSimbulanUserRole', role)
+        setIsLoggedIn(true)
+        setMessageType('success')
+        setLoginMessage('Welcome. Opening Job Orders...')
+        window.setTimeout(() => { window.location.href = '/src/secretary/index.html' }, 600)
+      } catch (error) {
         setIsLoggedIn(false)
-        setLoginMessage(error?.message || 'Unable to sign in.')
-        return
+        setMessageType('error')
+        setLoginMessage(error instanceof Error ? error.message : 'Unable to connect to Supabase.')
       }
-      const role = data.user.app_metadata?.role || data.user.user_metadata?.role || 'secretary'
-      sessionStorage.setItem(SESSION_KEY, 'active')
-      sessionStorage.setItem('rgSimbulanUserRole', role)
-      setIsLoggedIn(true)
-      setLoginMessage('Welcome. Opening Job Orders...')
-      window.setTimeout(() => { window.location.href = '/src/secretary/index.html' }, 600)
       return
     }
 
@@ -50,6 +62,7 @@ function App() {
       sessionStorage.setItem(SESSION_KEY, 'active')
       sessionStorage.setItem('rgSimbulanUserRole', role)
       setIsLoggedIn(true)
+      setMessageType('success')
       setLoginMessage(`Welcome, ${role === 'admin' ? 'Administrator' : 'Secretary'}. Opening Job Orders...`)
       window.setTimeout(() => {
         window.location.href = '/src/secretary/index.html'
@@ -58,6 +71,7 @@ function App() {
     }
 
     setIsLoggedIn(false)
+    setMessageType('error')
     setLoginMessage('Incorrect username or password.')
   }
 
@@ -97,7 +111,7 @@ function App() {
             </button>
           </div>
 
-          {loginMessage && <p className={`login-message ${isLoggedIn ? 'success' : 'error'}`} role="status">{loginMessage}</p>}
+          {loginMessage && <p className={`login-message ${isLoggedIn || messageType === 'success' ? 'success' : messageType === 'info' ? 'info' : 'error'}`} role="status">{loginMessage}</p>}
           <button className="login-button" type="submit">Login</button>
         </form>
       </section>

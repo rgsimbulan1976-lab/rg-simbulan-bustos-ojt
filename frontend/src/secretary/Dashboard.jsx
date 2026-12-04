@@ -148,6 +148,55 @@ const blankOrder = (orders, settings) => ({
   history: [],
 })
 
+const customerLookupKey = (customer) => {
+  const email = String(customer?.email || '').trim().toLowerCase()
+  const name = String(customer?.name || customer?.customerName || '').trim().toLowerCase()
+  return email || name
+}
+
+const reconcileCustomersWithOrders = (workspace) => {
+  const customers = [...(workspace.customers || [])]
+  const customerById = new Map(customers.map((customer) => [customer.id, customer]))
+  const customerByKey = new Map(customers.map((customer) => [customerLookupKey(customer), customer]).filter(([key]) => key))
+
+  const orders = (workspace.orders || []).map((order, index) => {
+    const name = String(order.customerName || '').trim()
+    if (!name) return order
+
+    const key = customerLookupKey({ name, email: order.customerEmail })
+    let customer = customerById.get(order.customerId) || customerByKey.get(key)
+
+    if (!customer) {
+      customer = {
+        id: order.customerId || `cust-${Date.now()}-${index}`,
+        name,
+        phone: order.customerPhone || '',
+        email: order.customerEmail || '',
+        address: order.customerAddress || '',
+      }
+      customers.push(customer)
+    } else {
+      const updatedCustomer = {
+        ...customer,
+        name,
+        phone: order.customerPhone || customer.phone || '',
+        email: order.customerEmail || customer.email || '',
+        address: order.customerAddress || customer.address || '',
+      }
+      const customerIndex = customers.findIndex((entry) => entry.id === customer.id)
+      if (customerIndex >= 0) customers[customerIndex] = updatedCustomer
+      customer = updatedCustomer
+    }
+
+    customerById.set(customer.id, customer)
+    const customerKey = customerLookupKey(customer)
+    if (customerKey) customerByKey.set(customerKey, customer)
+    return order.customerId === customer.id ? order : { ...order, customerId: customer.id }
+  })
+
+  return { ...workspace, customers, orders }
+}
+
 const getOrderFormValues = (order, workspace) => {
   const defaults = blankOrder(workspace.orders, workspace.settings)
   if (!order) {
@@ -178,7 +227,7 @@ const getOrderFormValues = (order, workspace) => {
       : [{ quantity: order.quantity ?? 1, unit: order.unit || '', item: String(order.service || '') }],
     customerId: order.customerId || linkedCustomer?.id || '',
     customerName: order.customerName || linkedCustomer?.name || '',
-    customerPhone: order.customerPhone || linkedCustomer?.phone || '',
+    customerPhone: String(order.customerPhone || linkedCustomer?.phone || '').replace(/\D/g, '').slice(0, 11),
     customerEmail: order.customerEmail || linkedCustomer?.email || '',
     customerAddress: order.customerAddress || linkedCustomer?.address || '',
     description: order.description || '',
@@ -189,6 +238,30 @@ const getOrderFormValues = (order, workspace) => {
     assignedDepartments: Array.isArray(order.assignedDepartments) ? order.assignedDepartments : [],
   }
 }
+
+const isValidGmailAddress = (value) => {
+  const normalized = value.trim().toLowerCase()
+  if (normalized.length > 254) return false
+  const [localPart, domain, ...extra] = normalized.split('@')
+  if (!localPart || domain !== 'gmail.com' || extra.length) return false
+
+  const [username, tag, ...extraTags] = localPart.split('+')
+  const validUsername = username.length <= 30
+    && /^[a-z0-9.]+$/.test(username)
+    && !username.startsWith('.')
+    && !username.endsWith('.')
+    && !username.includes('..')
+  const validTag = tag === undefined || (
+    /^[a-z0-9.-]+$/.test(tag)
+    && !tag.startsWith('.')
+    && !tag.endsWith('.')
+    && !tag.includes('..')
+  )
+
+  return validUsername && validTag && extraTags.length === 0
+}
+
+const normalizeAmountInput = (value) => value.replace(/^0+(?=\d)/, '')
 
 function Icon({ children, className = '' }) {
   return <span aria-hidden="true" className={`icon ${className}`}>{children}</span>
@@ -1075,6 +1148,7 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   const [errors, setErrors] = useState({})
   const [modalStep, setModalStep] = useState(1)
   const [proofDepartment, setProofDepartment] = useState('')
+  const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false)
   const lineItems = form.lineItems || []
   const totalQuantity = lineItems.reduce((sum, item) => item.item.trim()
     ? sum + Math.max(0, Number(item.quantity) || 0)
@@ -1083,6 +1157,11 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   const balance = Math.max(0, total - Number(form.deposit || 0))
 
   const setField = (field, value) => setForm((current) => ({ ...current, [field]: value }))
+  const setContactField = (field, value) => {
+    setField(field, value)
+    setErrors((current) => ({ ...current, [field]: undefined }))
+  }
+  const setAmountField = (field, value) => setField(field, normalizeAmountInput(value))
   const setLineItem = (index, field, value) => setForm((current) => ({
     ...current,
     lineItems: (current.lineItems || []).map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item),
@@ -1112,6 +1191,8 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   const submit = (event, isDraft) => {
     event.preventDefault()
     const nextErrors = {}
+    const phone = String(form.customerPhone || '').trim()
+    const email = String(form.customerEmail || '').trim()
     if (!isDraft) {
       if (!form.number.trim()) nextErrors.number = 'Enter the job order number.'
       if (!form.customerName.trim()) nextErrors.customerName = 'Enter the customer name.'
@@ -1123,6 +1204,8 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
       }))
       if (lineItemErrors.some((item) => item.quantity || item.item)) nextErrors.lineItems = lineItemErrors
     }
+    if (phone && !/^09\d{9}$/.test(phone)) nextErrors.customerPhone = 'Enter an 11-digit mobile number starting with 09.'
+    if (email && !isValidGmailAddress(email)) nextErrors.customerEmail = 'Enter a valid Gmail address ending in @gmail.com.'
     if (Number(form.price) < 0 || Number(form.discount) < 0) nextErrors.price = 'Amounts cannot be negative.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
@@ -1144,11 +1227,15 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
     onSave({
       ...form,
       lineItems: savedLineItems,
+      price: Number(form.price) || 0,
+      discount: Number(form.discount) || 0,
       quantity: totalQuantity,
       unit: firstLineItem.unit,
       service: savedLineItems.map((item) => item.item).filter(Boolean).join(', '),
       id: form.id || `ord-${Date.now()}`,
       customerName: form.customerName,
+      customerPhone: phone,
+      customerEmail: email,
       number: form.number.trim(),
       total,
       balance,
@@ -1161,15 +1248,16 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   }
 
   const printSlip = () => window.print()
+  const requestClose = () => setCloseConfirmationOpen(true)
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <div className="modal-backdrop">
       <section className={`order-modal ${readOnly ? 'read-only-order-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
-        <header className="modal-header"><div><p className="eyebrow">{readOnly ? 'JOB ORDER DETAILS' : isEditing ? 'UPDATE WORK ORDER' : 'NEW WORK ORDER'}</p><h2 id="order-modal-title">{readOnly ? order.number : isEditing ? `Edit ${order.number}` : 'Create job order'}</h2></div><button className="icon-button close-button" aria-label="Close dialog" onClick={onClose}>×</button></header>
+        <header className="modal-header"><div><p className="eyebrow">{readOnly ? 'JOB ORDER DETAILS' : isEditing ? 'UPDATE WORK ORDER' : 'NEW WORK ORDER'}</p><h2 id="order-modal-title">{readOnly ? order.number : isEditing ? `Edit ${order.number}` : 'Create job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order" onClick={requestClose}>×</button></header>
         <form className={`order-form ${modalStep === 2 ? 'material-step' : ''}`} onSubmit={(event) => submit(event, false)}>
           <fieldset className="order-form-fields" disabled={readOnly}>
           <div className="form-section"><h3>Customer & job</h3>
-            <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" placeholder="Enter phone number" value={form.customerPhone} onChange={(event) => setField('customerPhone', event.target.value)} /></label><label className="field"><span className="field-label">Email</span><input type="email" placeholder="Enter email address" value={form.customerEmail} onChange={(event) => setField('customerEmail', event.target.value)} /></label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
+            <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', event.target.value.replace(/\D/g, '').slice(0, 11))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
             <div className="job-item-table-wrap"><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button><table className="job-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th></tr></thead><tbody>{lineItems.map((item, index) => {
               const rowErrors = errors.lineItems?.[index] || {}
               return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select></td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td></tr>
@@ -1178,13 +1266,14 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
             <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
           </div>
           <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label><label className="field"><span className="field-label">Due time</span><input type="time" value={form.dueTime || '16:00'} onChange={(event) => setField('dueTime', event.target.value)} /></label>{isEditing && <label className="field"><span className="field-label">Status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{readOnly && <DepartmentProgressView form={form} onViewImages={setProofDepartment} />}{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
-          <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Unit price<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => setField('price', event.target.value)} /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
+          <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Unit price<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => setAmountField('price', event.target.value)} /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setAmountField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
           <section className="form-section material-pov-section"><div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Record the material and document details for production.</p></div><span className="count-chip">{form.number || 'New order'}</span></div><div className="material-pov-grid"><div className="material-linked-items"><span className="field-label">Job order items <small>From Job Order</small></span><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th></tr></thead><tbody>{lineItems.map((item, index) => <tr key={index}><td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td></tr>)}</tbody></table></div></div><label className="field field-full"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label><label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label></div><div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div><div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div></section>
           <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
           <div className="material-step-summary"><div className="total-summary"><span>Order total <strong>{formatMoney(total)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
           </fieldset>{readOnly && modalStep === 1 && <section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button><button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button><button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
+      {closeConfirmationOpen && <div className="order-close-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="close-order-title" aria-describedby="close-order-description"><div className="order-close-confirmation-card"><h3 id="close-order-title">Close this job order?</h3><p id="close-order-description">Any unsaved changes will be lost.</p><div className="order-close-confirmation-actions"><button className="button button-quiet" type="button" onClick={() => setCloseConfirmationOpen(false)}>No, keep editing</button><button className="button button-danger" type="button" onClick={onClose}>Yes, close</button></div></div></div>}
       {proofDepartment && <DepartmentProofModal department={proofDepartment} images={(form.departmentProofs || {})[proofDepartment] || []} onClose={() => setProofDepartment('')} />}
     </div>
   )
@@ -1272,14 +1361,23 @@ export default function Dashboard() {
     let active = true
     if (!cloudEnabled()) return undefined
     fetchCloudWorkspace()
-      .then((cloudWorkspace) => { if (active && cloudWorkspace) setWorkspace(cloudWorkspace) })
-      .catch(() => { if (active) setToast('Cloud data could not be loaded. Using this browser copy.') })
+      .then((cloudWorkspace) => {
+        if (!active || !cloudWorkspace) return
+        setWorkspace(reconcileCustomersWithOrders(cloudWorkspace))
+      })
+      .catch((error) => {
+        console.error('Failed to load cloud workspace:', error)
+        if (active) setToast('Cloud data could not be loaded. Check the Supabase setup and refresh.')
+      })
       .finally(() => { if (active) setCloudReady(true) })
     return () => { active = false }
   }, [])
   useEffect(() => {
     saveWorkspace(workspace)
-    if (cloudReady && cloudEnabled()) saveCloudWorkspace(workspace).catch(() => setToast('Cloud save failed. Your browser copy is still saved.'))
+    if (cloudReady && cloudEnabled()) saveCloudWorkspace(workspace).catch((error) => {
+      console.error('Failed to save cloud workspace:', error)
+      setToast('Cloud save failed. Check the Supabase setup; your changes are not saved.')
+    })
   }, [workspace, cloudReady])
   useEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
@@ -1325,8 +1423,10 @@ export default function Dashboard() {
     const currentRouteIndex = route.indexOf(initialDepartment)
     const nextDepartment = order.status === 'Completed' ? route[currentRouteIndex + 1] : ''
     const isMovingToNextDepartment = Boolean(nextDepartment)
-    const savedOrder = { ...order, currentDepartment: isMovingToNextDepartment ? nextDepartment : initialDepartment, status: isMovingToNextDepartment ? 'New' : order.status, completedAt: isMovingToNextDepartment ? '' : order.completedAt, completedDepartments: order.status === 'Completed' ? [...new Set([...(order.completedDepartments || []), initialDepartment])] : (order.completedDepartments || []) }
-    setWorkspace((current) => ({ ...current, orders: exists ? current.orders.map((entry) => entry.id === order.id ? savedOrder : entry) : [savedOrder, ...current.orders] }))
+    const matchingCustomer = workspace.customers.find((customer) => customer.id === order.customerId || customerLookupKey(customer) === customerLookupKey({ name: order.customerName, email: order.customerEmail }))
+    const customerId = order.customerId || matchingCustomer?.id || `cust-${Date.now()}`
+    const savedOrder = { ...order, customerId, currentDepartment: isMovingToNextDepartment ? nextDepartment : initialDepartment, status: isMovingToNextDepartment ? 'New' : order.status, completedAt: isMovingToNextDepartment ? '' : order.completedAt, completedDepartments: order.status === 'Completed' ? [...new Set([...(order.completedDepartments || []), initialDepartment])] : (order.completedDepartments || []) }
+    setWorkspace((current) => reconcileCustomersWithOrders({ ...current, orders: exists ? current.orders.map((entry) => entry.id === order.id ? savedOrder : entry) : [savedOrder, ...current.orders] }))
     addActivity(`${order.number} ${isMovingToNextDepartment ? `completed ${initialDepartment} and moved to ${nextDepartment}` : exists ? 'updated' : order.isDraft ? 'saved as draft' : `created and routed to ${initialDepartment || 'an unassigned department'}`} by ${displayName}`)
     setModalOrder(undefined)
     setDrawerOrderId('')
