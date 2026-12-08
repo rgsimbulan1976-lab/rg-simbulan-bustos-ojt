@@ -51,13 +51,14 @@ input:focus { border-color: #1d9b48; box-shadow: 0 0 0 4px rgb(29 155 72 / 15%);
   .form-panel { padding: 3rem; }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1000px) {
+  .login-page { display: flex; flex-direction: column; }
   .image-panel::after { background: linear-gradient(180deg, rgb(6 36 17 / 74%), rgb(6 36 17 / 55%)); }
-  .image-copy { inset: 0 auto auto 0; width: min(100%, 40rem); min-height: 0; padding: 7.5rem 2rem 0; transform: none; }
+  .image-copy { position: relative; inset: auto; width: min(100%, 40rem); min-height: 0; margin: 0 auto; padding: 7.5rem 2rem 0; transform: none; }
   .corner-logo { top: 1.5rem; left: 2rem; width: 6rem; }
   .image-copy h1 { font-size: clamp(3rem, 9vw, 5rem); }
   .welcome-subtitle { max-width: 29rem; margin-top: 1rem; font-size: .98rem; }
-  .form-panel { justify-items: center; align-items: end; padding: 2rem; }
+  .form-panel { min-height: 0; justify-items: center; align-items: start; padding: 2rem; }
   .login-form { width: min(100%, 31rem); }
 }
 
@@ -78,12 +79,14 @@ input:focus { border-color: #1d9b48; box-shadow: 0 0 0 4px rgb(29 155 72 / 15%);
   .form-heading { margin-bottom: 1.6rem; }
 }
 
-@media (max-height: 680px) and (max-width: 900px) {
-  .image-copy { display: none; }
+@media (max-height: 680px) and (max-width: 1000px) {
+  .image-copy { padding-top: 7.5rem; padding-bottom: .75rem; }
+  .image-copy h1 { font-size: clamp(2.35rem, 6.5vw, 4rem); }
+  .welcome-subtitle { margin-top: .5rem; font-size: .88rem; line-height: 1.35; }
   .corner-logo { top: 1rem; left: 1.25rem; width: 4.5rem; }
-  .form-panel { align-items: center; padding: 1rem; }
+  .form-panel { padding: .5rem 1.25rem 1.25rem; }
   .login-form { padding: 1.5rem; }
-  .form-heading { margin-bottom: 1.3rem; }
+  .form-heading { margin-bottom: 1.1rem; }
   input[type="email"], input[type="password"], input[type="text"] { min-height: 2.75rem; margin-bottom: .9rem; padding-top: .72rem; padding-bottom: .72rem; }
   .login-button { padding-top: .75rem; padding-bottom: .75rem; }
 }

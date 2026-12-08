@@ -46,6 +46,34 @@ export function isOverdue(order) {
   return Boolean(order.dueDate) && !order.isDraft && !['Completed', 'Cancelled'].includes(order.status) && order.dueDate < todayISO()
 }
 
+export function compareOrders(left, right, sortBy) {
+  if (sortBy === 'status') {
+    const leftIndex = ORDER_STATUSES.indexOf(left.status || 'New')
+    const rightIndex = ORDER_STATUSES.indexOf(right.status || 'New')
+    return (leftIndex === -1 ? ORDER_STATUSES.length : leftIndex)
+      - (rightIndex === -1 ? ORDER_STATUSES.length : rightIndex)
+  }
+
+  if (sortBy === 'number') {
+    const leftNumber = String(left.number || '').match(/(\d+)$/)?.[1]
+    const rightNumber = String(right.number || '').match(/(\d+)$/)?.[1]
+    if (leftNumber && rightNumber) return Number(leftNumber) - Number(rightNumber)
+  }
+
+  if (['dueDate', 'createdAt'].includes(sortBy)) {
+    const leftValue = String(left[sortBy] || '')
+    const rightValue = String(right[sortBy] || '')
+    if (!leftValue && rightValue) return 1
+    if (leftValue && !rightValue) return -1
+    return leftValue.localeCompare(rightValue)
+  }
+
+  return String(left[sortBy] || '').localeCompare(String(right[sortBy] || ''), undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  })
+}
+
 export function nextOrderNumber(orders, prefix = 'JO') {
   const year = new Date().getFullYear()
   const latest = orders.reduce((max, order) => {

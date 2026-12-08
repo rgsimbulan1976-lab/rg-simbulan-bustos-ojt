@@ -1,0 +1,42 @@
+.brand-loading-screen {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  background: #f4f6f2;
+}
+
+.brand-loading-mark {
+  position: relative;
+  display: grid;
+  width: 156px;
+  height: 156px;
+  place-items: center;
+}
+
+.brand-loading-mark img {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+}
+
+.brand-loading-spinner {
+  position: absolute;
+  inset: 0;
+  border: 3px solid #dfe9e7;
+  border-top-color: #1983bc;
+  border-right-color: #39956d;
+  border-radius: 50%;
+  animation: brand-loading-spin 1.2s linear infinite;
+}
+
+@keyframes brand-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-loading-spinner {
+    animation: none;
+  }
+}

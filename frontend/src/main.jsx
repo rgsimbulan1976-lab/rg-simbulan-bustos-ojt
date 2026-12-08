@@ -3,9 +3,17 @@ import { createRoot } from 'react-dom/client'
 import './login.css'
 import logo from './viber_image_2026-12-01_13-03-53-342.png'
 import buildingImage from './simbulan-building-enhanced.png'
+import { getAppAccountStatus, getUserAppRole } from './lib/appRole'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 const SESSION_KEY = 'rgSimbulanSecretarySession'
+
+function getDashboardPath(role) {
+  if (role === 'staff') return '/src/staff/index.html'
+  if (role === 'admin') return '/src/admin/index.html'
+  if (role === 'secretary') return '/src/secretary/index.html'
+  return '/'
+}
 
 function App() {
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
@@ -16,9 +24,63 @@ function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
 
   useEffect(() => {
-    if (sessionStorage.getItem(SESSION_KEY) === 'active') {
-      window.location.replace('/src/secretary/index.html')
+    let active = true
+    const clearStoredSession = () => {
+      sessionStorage.removeItem(SESSION_KEY)
+      sessionStorage.removeItem('rgSimbulanUserRole')
     }
+
+    const restoreSession = async () => {
+      if (sessionStorage.getItem(SESSION_KEY) !== 'active') return
+
+      if (!isSupabaseConfigured) {
+        const role = sessionStorage.getItem('rgSimbulanUserRole')
+        if (['admin', 'secretary', 'staff'].includes(role)) {
+          window.location.replace(getDashboardPath(role))
+        } else {
+          clearStoredSession()
+        }
+        return
+      }
+
+      const { data: { user }, error } = await supabase.auth.getUser()
+      if (!active) return
+      if (error || !user) {
+        clearStoredSession()
+        return
+      }
+
+      const role = getUserAppRole(user)
+      if (!role) {
+        clearStoredSession()
+        await supabase.auth.signOut()
+        setMessageType('error')
+        setLoginMessage('This account has no assigned app role. Ask an administrator to assign access.')
+        return
+      }
+      const account = await getAppAccountStatus(supabase, user)
+      if (!account.isActive) {
+        clearStoredSession()
+        await supabase.auth.signOut()
+        setMessageType('error')
+        setLoginMessage('This account is inactive. Ask an administrator to activate it.')
+        return
+      }
+
+      sessionStorage.setItem(SESSION_KEY, 'active')
+      sessionStorage.setItem('rgSimbulanUserRole', account.role)
+      window.location.replace(getDashboardPath(account.role))
+    }
+
+    restoreSession().catch((error) => {
+      if (!active) return
+      console.error('Unable to restore the Supabase session:', error)
+      clearStoredSession()
+      setMessageType('error')
+      setLoginMessage('Unable to verify your account. Please sign in again.')
+    })
+
+    return () => { active = false }
   }, [])
 
   async function handleLogin(event) {
@@ -37,13 +99,32 @@ function App() {
             : error?.message || 'Unable to sign in.')
           return
         }
-        const role = data.user.app_metadata?.role || data.user.user_metadata?.role || 'secretary'
+        const role = getUserAppRole(data.user)
+        if (!role) {
+          sessionStorage.removeItem(SESSION_KEY)
+          sessionStorage.removeItem('rgSimbulanUserRole')
+          await supabase.auth.signOut()
+          setIsLoggedIn(false)
+          setMessageType('error')
+          setLoginMessage('This account has no assigned app role. Ask an administrator to assign access.')
+          return
+        }
+        const account = await getAppAccountStatus(supabase, data.user)
+        if (!account.isActive) {
+          sessionStorage.removeItem(SESSION_KEY)
+          sessionStorage.removeItem('rgSimbulanUserRole')
+          await supabase.auth.signOut()
+          setIsLoggedIn(false)
+          setMessageType('error')
+          setLoginMessage('This account is inactive. Ask an administrator to activate it.')
+          return
+        }
         sessionStorage.setItem(SESSION_KEY, 'active')
-        sessionStorage.setItem('rgSimbulanUserRole', role)
+        sessionStorage.setItem('rgSimbulanUserRole', account.role)
         setIsLoggedIn(true)
         setMessageType('success')
-        setLoginMessage('Welcome. Opening Job Orders...')
-        window.setTimeout(() => { window.location.href = '/src/secretary/index.html' }, 600)
+        setLoginMessage(account.role === 'staff' ? 'Welcome. Opening your staff workspace...' : 'Welcome. Opening Job Orders...')
+        window.setTimeout(() => { window.location.href = getDashboardPath(account.role) }, 600)
       } catch (error) {
         setIsLoggedIn(false)
         setMessageType('error')

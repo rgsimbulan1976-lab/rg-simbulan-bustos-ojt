@@ -1,7 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import DashboardAnalytics, { StatusBadge as AnalyticsStatusBadge } from '../shared/DashboardAnalytics'
+import DateRangePicker from '../shared/DateRangePicker'
+import OrderActionMenu from '../shared/OrderActionMenu'
 import logo from '../viber_image_2026-12-01_13-03-53-342.png'
 import {
   ORDER_STATUSES,
+  compareOrders,
   dateAfterDays,
   formatDate,
   formatMoney,
@@ -11,10 +15,23 @@ import {
   saveWorkspace,
   todayISO,
 } from './data'
-import { cloudEnabled, fetchCloudWorkspace, saveCloudWorkspace } from './supabaseStore'
+import {
+  cloudEnabled,
+  fetchCloudWorkspace,
+  fetchSecretaryOrderProgress,
+  fetchSecretaryOrderStepStates,
+  saveCloudWorkspace,
+  subscribeToCloudWorkspace,
+  subscribeToSecretaryOrderProgress,
+} from './supabaseStore'
+import { fetchStaffDirectory } from '../lib/staffStore'
+import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
+import { supabase } from '../lib/supabase'
+import BrandLoading from '../shared/BrandLoading'
 import './dashboard.css'
 
 const SESSION_KEY = 'rgSimbulanSecretarySession'
+const SECRETARY_PAGE_KEY = 'rgSimbulanSecretaryPage'
 const NAV_ITEMS = [
   ['Dashboard', <svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1" /><rect x="13.5" y="3.5" width="7" height="7" rx="1" /><rect x="3.5" y="13.5" width="7" height="7" rx="1" /><rect x="13.5" y="13.5" width="7" height="7" rx="1" /></svg>],
   ['Job Orders', <svg viewBox="0 0 24 24"><path d="M8 5H5.5v15h13V5H16M9 4h6v3H9zM8.5 11h7M8.5 15h7" /></svg>],
@@ -24,15 +41,11 @@ const NAV_ITEMS = [
   ['Payments / Invoices', <svg viewBox="0 0 24 24"><path d="M5 3.5h14v17l-3.5-2-3.5 2-3.5-2L5 20.5zM8.5 9h7M8.5 13h7M8.5 16.5h4" /></svg>],
   ['Reports', <svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></svg>],
 ]
+const SECRETARY_PAGES = [...NAV_ITEMS.map(([label]) => label).filter((label) => label !== 'Create Order'), 'Settings']
 const PIPELINE = ['New', 'Confirmed', 'In Progress', 'Quality Check', 'Ready for Delivery', 'Completed']
 const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'GCash', 'Card', 'Cheque']
 const UNIT_OPTIONS = ['GAL', 'GALS', 'LM', 'LOT', 'LOTS', 'PAIR', 'PAIRS', 'PANEL', 'PANELS', 'PC', 'PCS', 'SET', 'SETS', 'SQM']
 const ASSIGNMENT_DEPARTMENTS = ['LAMINATION', 'CNC', 'MILLING', 'ASSEMBLY', 'FINISHING', 'UPHOLSTERY', 'METALWORK', 'GLASSWORK', 'STONEWORK']
-const STAFF_DEPARTMENT_GROUPS = {
-  'staff-1': ['LAMINATION', 'CNC', 'MILLING'],
-  'staff-2': ['ASSEMBLY', 'FINISHING', 'UPHOLSTERY'],
-  'staff-3': ['METALWORK', 'GLASSWORK', 'STONEWORK'],
-}
 const REPORT_COLUMNS = [
   ['number', 'Order #'],
   ['createdAt', 'Created date'],
@@ -49,6 +62,28 @@ const REPORT_COLUMNS = [
 ]
 const REPORT_PAYMENT_STATUSES = ['Unpaid', 'Partial', 'Paid']
 const initials = (name = '') => name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()
+const MINUTE_MS = 60 * 1000
+const parseTimestamp = (value) => {
+  const time = new Date(value || 0).getTime()
+  return Number.isFinite(time) ? time : 0
+}
+const formatDuration = (milliseconds) => {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '0m'
+  if (milliseconds < MINUTE_MS) return '<1m'
+  const totalMinutes = Math.floor(milliseconds / MINUTE_MS)
+  const days = Math.floor(totalMinutes / 1440)
+  const hours = Math.floor((totalMinutes % 1440) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return `${days}d ${hours}h`
+  if (hours > 0) return `${hours}h ${minutes}m`
+  return `${minutes}m`
+}
+const formatTimeAgo = (value, now = Date.now()) => {
+  const time = parseTimestamp(value)
+  if (!time) return ''
+  const elapsed = now - time
+  return elapsed < MINUTE_MS ? 'just now' : `${formatDuration(elapsed)} ago`
+}
 const normalizePhoneInput = (value) => {
   const digits = String(value).replace(/\D/g, '')
   if (!digits || digits === '0') return digits
@@ -136,7 +171,7 @@ const blankOrder = (orders, settings) => ({
   description: '',
   quantity: 1,
   unit: '',
-  lineItems: [{ quantity: 1, unit: '', item: '' }],
+  lineItems: [{ quantity: 1, unit: '', item: '', unitPrice: 0 }],
   price: 0,
   discount: 0,
   priority: 'Normal',
@@ -160,6 +195,14 @@ const customerLookupKey = (customer) => {
   return email || name
 }
 
+const stableSerialize = (value) => {
+  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableSerialize(value[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 const reconcileCustomersWithOrders = (workspace) => {
   const customers = [...(workspace.customers || [])]
   const customerById = new Map(customers.map((customer) => [customer.id, customer]))
@@ -174,7 +217,7 @@ const reconcileCustomersWithOrders = (workspace) => {
 
     if (!customer) {
       customer = {
-        id: order.customerId || `cust-${Date.now()}-${index}`,
+        id: order.customerId || `cust-${order.id || order.number || index}`,
         name,
         phone: order.customerPhone || '',
         email: order.customerEmail || '',
@@ -221,6 +264,7 @@ const getOrderFormValues = (order, workspace) => {
         quantity: item?.quantity ?? 1,
         unit: item?.unit || '',
         item: String(item?.item ?? item?.service ?? ''),
+        unitPrice: Number(item?.unitPrice ?? item?.price ?? order.price ?? 0),
       }))
     : []
   const hasSavedItems = lineItems.some((item) => item.item.trim())
@@ -230,7 +274,7 @@ const getOrderFormValues = (order, workspace) => {
     ...order,
     lineItems: hasSavedItems
       ? lineItems
-      : [{ quantity: order.quantity ?? 1, unit: order.unit || '', item: String(order.service || '') }],
+      : [{ quantity: order.quantity ?? 1, unit: order.unit || '', item: String(order.service || ''), unitPrice: Number(order.price || 0) }],
     customerId: order.customerId || linkedCustomer?.id || '',
     customerName: order.customerName || linkedCustomer?.name || '',
     customerPhone: String(order.customerPhone || linkedCustomer?.phone || '').replace(/\D/g, '').slice(0, 11),
@@ -280,8 +324,7 @@ function Avatar({ name, color = 'green' }) {
 function StatusBadge({ order }) {
   const overdue = isOverdue(order)
   const label = overdue ? 'Overdue' : order.isDraft ? 'Draft' : order.status === 'Completed' ? 'Finished' : order.status
-  const className = overdue || order.status === 'Cancelled' ? 'red' : order.status === 'Completed' ? 'green' : order.status === 'In Progress' || order.status === 'Quality Check' ? 'blue' : order.status === 'On Hold' ? 'gray' : 'amber'
-  return <span className={`status-badge status-${className}`}><i />{label}</span>
+  return <AnalyticsStatusBadge status={overdue ? 'Overdue' : order.isDraft ? 'Draft' : order.status || 'New'} label={label || 'New'} />
 }
 
 function EmptyState({ title, message }) {
@@ -312,8 +355,121 @@ function DepartmentProofModal({ department, images, onClose }) {
   return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="proof-modal-title"><header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header>{images.length ? <div className="proof-image-grid">{images.map((image, index) => <img key={`${department}-${index}`} src={image} alt={`${department} completion proof ${index + 1}`} />)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}</section></div>
 }
 
-function DepartmentProgressView({ form, onViewImages }) {
-  return <section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span><div><strong>{department}</strong><div className="department-progress-meta"><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small>{completed && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); onViewImages(department) }}>View images{images.length ? ` (${images.length})` : ''}</a>}</div></div></article> })}</div></section>
+function DepartmentProgressView({ form, orderId, onViewImages }) {
+  const [steps, setSteps] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!orderId) {
+      setLoading(false)
+      return undefined
+    }
+
+    setSteps([])
+    setError('')
+    setLoading(true)
+    let active = true
+    let loadedOnce = false
+    let requestId = 0
+    let unsubscribe = () => {}
+
+    const refreshProgress = async () => {
+      const currentRequestId = ++requestId
+      if (!loadedOnce) setLoading(true)
+      try {
+        const progress = await fetchSecretaryOrderProgress(orderId)
+        if (!active || currentRequestId !== requestId) return
+        setSteps(progress)
+        setError('')
+      } catch (loadError) {
+        if (!active || currentRequestId !== requestId) return
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load Staff progress.')
+      } finally {
+        if (active && currentRequestId === requestId) {
+          loadedOnce = true
+          setLoading(false)
+        }
+      }
+    }
+
+    void refreshProgress()
+    subscribeToSecretaryOrderProgress(() => { void refreshProgress() }, (subscriptionError) => {
+      if (active) setError(subscriptionError.message || 'Live Staff updates are unavailable.')
+    }).then((stop) => {
+      if (active) unsubscribe = stop
+      else stop()
+    }).catch((subscriptionError) => {
+      if (active) setError(subscriptionError instanceof Error ? subscriptionError.message : 'Live Staff updates are unavailable.')
+    })
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [orderId])
+
+  const stepByDepartment = new Map(steps.map((step) => [step.department.trim().toLowerCase(), step]))
+  return <section className="department-progress-view">
+    <div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div>
+    {loading && <p role="status">Loading the latest Staff updates…</p>}
+    {error && <p role="alert">Could not load Staff updates: {error}</p>}
+    <div className="department-progress-list">{(form.assignedDepartments || []).map((department) => {
+      const step = stepByDepartment.get(department.trim().toLowerCase())
+      const legacyCompleted = (form.completedDepartments || []).includes(department)
+      const completed = step ? step.status === 'Completed' : legacyCompleted
+      const isCurrent = step
+        ? ['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
+        : form.currentDepartment === department
+      const statusLabel = step
+        ? ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Completed', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
+        : completed ? 'Completed' : isCurrent ? 'Waiting to start' : 'Upcoming step'
+      const images = step
+        ? step.proofs.map((proof) => proof.signedUrl)
+        : (form.departmentProofs || {})[department] || []
+      const startedAt = step ? parseTimestamp(step.started_at) : 0
+      const completedAt = step ? parseTimestamp(step.completed_at || step.updated_at) : 0
+      const assignee = step?.assignedStaffName || ''
+      let detail = ''
+      if (step?.status === 'In Progress') {
+        detail = [
+          assignee,
+          startedAt ? `started ${formatTimeAgo(step.started_at, now)}` : '',
+          startedAt ? `${formatDuration(now - startedAt)} elapsed` : '',
+        ].filter(Boolean).join(' · ')
+      } else if (step?.status === 'Completed') {
+        detail = [
+          assignee,
+          completedAt ? `completed ${formatTimeAgo(step.completed_at || step.updated_at, now)}` : '',
+          startedAt && completedAt ? `in ${formatDuration(completedAt - startedAt)}` : '',
+        ].filter(Boolean).join(' · ')
+      } else if (step?.status === 'Needs Redo') {
+        detail = [assignee, 'needs another pass'].filter(Boolean).join(' · ')
+      } else if (step?.status === 'Pending') {
+        detail = assignee ? `${assignee} · assigned, not started` : 'Waiting for staff to start'
+      }
+
+      return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
+        <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span>
+        <div>
+          <strong>{department}</strong>
+          <div className="department-progress-meta">
+            <small>{statusLabel}</small>
+            {images.length > 0 && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); onViewImages(department, images) }}>View photos ({images.length})</a>}
+          </div>
+          {detail && <small className="department-progress-timing">{detail}</small>}
+          {step?.reject_reason && <small className="department-progress-redo">Redo reason: {step.reject_reason}</small>}
+          {step?.note && <small className="department-progress-note">{step.note}</small>}
+        </div>
+      </article>
+    })}</div>
+  </section>
 }
 
 function useChartVisibility() {
@@ -522,12 +678,11 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
   )
 }
 
-function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveStatus }) {
+function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveStatus, loading, error }) {
   const { orders, customers, staff, activity } = workspace
   const [attentionView, setAttentionView] = useState('overdue')
   const today = todayISO()
   const thisMonth = today.slice(0, 7)
-  const completedToday = orders.filter((order) => order.status === 'Completed' && order.completedAt === today).length
   const pending = orders.filter((order) => ['New', 'Confirmed'].includes(order.status) && !order.isDraft).length
   const openOrders = orders.filter((order) => !['Completed', 'Cancelled'].includes(order.status) && !order.isDraft)
   const overdueOrders = orders.filter((order) => !order.isDraft && isOverdue(order))
@@ -547,9 +702,22 @@ function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveSta
 
   return <div className="dashboard-page dashboard-page-balanced">
     <div className="welcome-row"><div><p className="eyebrow">OVERVIEW</p><h1>Good morning, Secretary</h1><p className="muted">Here’s what’s happening with your job orders today.</p></div></div>
-    <section className="kpi-strip" aria-label="Order summary"><div className="overview-metrics">{overviewMetrics.map(([title, value, note, icon, tone, filter]) => <MetricCard key={title} title={title} value={value} note={note} icon={icon} tone={tone} active={false} onClick={() => onFilter(filter)} />)}</div><section className="finance-snapshot" aria-labelledby="finance-heading"><div className="finance-snapshot-heading"><p className="eyebrow">FINANCE</p><h2 id="finance-heading">Financial snapshot</h2></div><div className="finance-summary"><button className="finance-summary-item" type="button" onClick={() => onFilter('revenue')}><span>Order value created this month</span><strong>{formatMoney(monthlyOrderValue)}</strong><small>Based on order date</small></button><button className="finance-summary-item" type="button" onClick={() => onFilter('unpaid')}><span>Unpaid balance</span><strong>{formatMoney(unpaid)}</strong><small>Outstanding across orders</small></button></div></section></section>
+    {loading && <p className="muted" role="status">Loading dashboard data…</p>}
+    {error && <p className="dashboard-load-error" role="alert">Unable to load dashboard data: {error}</p>}
+    <section className="kpi-strip" aria-label="Dashboard overview">
+      <div className="overview-metrics">
+        {overviewMetrics.map(([title, value, note, icon, tone, filter]) => <MetricCard key={title} title={title} value={value} note={note} icon={icon} tone={tone} active={false} onClick={() => onFilter(filter)} />)}
+      </div>
+      <section className="finance-snapshot" aria-labelledby="finance-snapshot-title">
+        <div className="finance-snapshot-heading"><p className="eyebrow">FINANCE</p><h2 id="finance-snapshot-title">Financial snapshot</h2></div>
+        <div className="finance-summary">
+          <button className="finance-summary-item" type="button" onClick={() => onFilter('all')}><span>Order value created this month</span><strong>{formatMoney(monthlyOrderValue)}</strong><small>Based on order date</small></button>
+          <button className="finance-summary-item" type="button" onClick={() => onFilter('unpaid')}><span>Unpaid balance</span><strong>{formatMoney(unpaid)}</strong><small>Outstanding across orders</small></button>
+        </div>
+      </section>
+    </section>
     <section className="primary-workspace-grid"><section className="dashboard-section pipeline-workspace"><div className="section-heading"><div><p className="eyebrow">WORKFLOW</p><h2>Order pipeline</h2><p className="muted pipeline-scroll-hint">Scroll horizontally to see all stages.</p></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="kanban">{PIPELINE.map((status) => { const cards = orders.filter((order) => order.status === status && !order.isDraft); return <div className="kanban-column" key={status} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('text/order-id'); if (id) onMoveStatus(id, status) }}><div className="kanban-heading"><span><i className={`stage-dot stage-${status.toLowerCase().replaceAll(' ', '-')}`} />{status}</span><b>{cards.length}</b></div><div className="kanban-cards">{cards.slice(0, 4).map((order) => { const person = staffById[order.assignedTo]; return <article className="kanban-card" key={order.id} draggable onDragStart={(event) => event.dataTransfer.setData('text/order-id', order.id)} onClick={() => onOpenOrder(order)}><div className="kanban-card-top"><b>{order.number}</b><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></div><strong>{order.service}</strong><span className="kanban-customer">{order.customerName}</span><div className="kanban-card-foot"><span className={isOverdue(order) ? 'text-danger' : ''}>Due {formatDate(order.dueDate)}</span>{person ? <Avatar name={person.name} color={person.color} /> : <span className="unassigned">Unassigned</span>}</div></article> })}{!cards.length && <span className="column-empty">No orders here</span>}{cards.length > 4 && <button className="more-orders" onClick={() => onFilter(status)}>+ {cards.length - 4} more</button>}</div></div> })}</div></section><aside className="surface-card attention-card attention-workspace"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attentionOrders.length}</span></div><div className="attention-tabs" role="tablist" aria-label="Attention filters"><button className={attentionView === 'overdue' ? 'is-active' : ''} onClick={() => setAttentionView('overdue')} role="tab" aria-selected={attentionView === 'overdue'}>Overdue <b>{overdueOrders.length}</b></button><button className={attentionView === 'soon' ? 'is-active' : ''} onClick={() => setAttentionView('soon')} role="tab" aria-selected={attentionView === 'soon'}>Due soon <b>{dueSoonOrders.length}</b></button></div><div className="attention-list">{attentionOrders.slice(0, 6).map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${attentionView === 'overdue' ? 'mark-red' : 'mark-amber'}`}>{attentionView === 'overdue' ? '!' : '◷'}</span><span className="attention-copy"><strong>{attentionView === 'overdue' ? 'Overdue order' : 'Due soon'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{order.service}</b></span></button>)}{!attentionOrders.length && <EmptyState title={attentionView === 'overdue' ? 'No overdue orders' : 'No upcoming deadlines'} message="You are all caught up." />}</div></aside></section>
-    <section className="analytics-section" aria-labelledby="analytics-heading"><div className="section-heading analytics-heading"><div><p className="eyebrow">PERFORMANCE</p><h2 id="analytics-heading">Analytics</h2></div><span className="muted">Orders and collections over time</span></div><div className="analytics-grid"><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">ACTIVITY</p><h2>Orders over time</h2></div><span className="select-label">Last 7 days</span></div><TrendChart orders={orders} /></section><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">BREAKDOWN</p><h2>Orders by status</h2></div></div><StatusChart orders={orders} /></section><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">COLLECTIONS</p><h2>Deposits collected</h2></div><span className="chart-total">Payment date</span></div><RevenueChart orders={orders} /></section></div></section>
+    <DashboardAnalytics orders={orders} onStatus={onFilter} loading={loading} error={error} />
     <section className="surface-card recent-audit-card"><div className="section-heading"><div><p className="eyebrow">RECORDS</p><h2>Recent orders & activity</h2></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="recent-audit-grid"><div className="recent-orders-pane"><h3>Recent orders</h3><div className="table-scroll"><table className="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Due date</th><th>Assigned</th><th>Status</th></tr></thead><tbody>{recentOrders.slice(0, 5).map((order) => <tr key={order.id}><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button><small>{formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</small></td><td>{customerById[order.customerId]?.name || order.customerName}</td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td><td>{staffById[order.assignedTo]?.name || <span className="muted">Unassigned</span>}</td><td><StatusBadge order={order} /></td></tr>)}</tbody></table></div></div><div className="audit-pane"><h3>Recent activity</h3><div className="activity-feed">{activity.slice(0, 4).map((event) => <div className="activity-item" key={event.id}><span className="activity-marker" /><p>{event.message}<small>{formatDate(event.date, { month: 'short', day: 'numeric', year: 'numeric' })}</small></p></div>)}</div></div></div></section>
   </div>
 }
@@ -599,7 +767,7 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
   </div>
 }
 
-function OrdersPage({ workspace, onOpenOrder, onEditOrder, onUpdateOrders, initialSearch = '' }) {
+function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpdateOrders, initialSearch = '' }) {
   const [query, setQuery] = useState(initialSearch)
   const [statusFilter, setStatusFilter] = useState('All statuses')
   const [paymentFilter, setPaymentFilter] = useState('All payments')
@@ -608,8 +776,13 @@ function OrdersPage({ workspace, onOpenOrder, onEditOrder, onUpdateOrders, initi
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [sortBy, setSortBy] = useState('dueDate')
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
+  const [draftFilters, setDraftFilters] = useState({
+    status: 'All statuses', payment: 'All payments', staff: 'All staff', fromDate: '', toDate: '', sortBy: 'dueDate',
+  })
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState([])
+  const filterMenuRef = useRef(null)
   const pageSize = 10
   const filtered = workspace.orders.filter((order) => {
     const searchText = `${order.number} ${order.customerName} ${order.service}`.toLowerCase()
@@ -620,45 +793,78 @@ function OrdersPage({ workspace, onOpenOrder, onEditOrder, onUpdateOrders, initi
       && (customerFilter === 'All customers' || order.customerId === customerFilter)
       && (!fromDate || order.dueDate >= fromDate)
       && (!toDate || order.dueDate <= toDate)
-  }).sort((a, b) => sortBy === 'status' ? ORDER_STATUSES.indexOf(a.status) - ORDER_STATUSES.indexOf(b.status) : String(a[sortBy] || '').localeCompare(String(b[sortBy] || '')))
+  }).sort((a, b) => compareOrders(a, b, sortBy))
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const pageOrders = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   useEffect(() => { setPage(1) }, [query, statusFilter, paymentFilter, staffFilter, customerFilter, fromDate, toDate])
   useEffect(() => { setQuery(initialSearch) }, [initialSearch])
+  useEffect(() => {
+    if (!isFilterMenuOpen) return undefined
+    const closeMenu = (event) => {
+      if (event.type === 'keydown' && event.key === 'Escape') setIsFilterMenuOpen(false)
+      if (event.type === 'pointerdown' && !filterMenuRef.current?.contains(event.target)) setIsFilterMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    document.addEventListener('keydown', closeMenu)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu)
+      document.removeEventListener('keydown', closeMenu)
+    }
+  }, [isFilterMenuOpen])
 
-  const toggleOne = (id) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])
-  const exportCsv = () => {
-    const fields = ['Order #', 'Customer', 'Service', 'Created', 'Due date', 'Current department', 'Status', 'Payment status', 'Total', 'Balance']
-    const rows = filtered.map((order) => [order.number, order.customerName, order.service, order.createdAt, order.dueDate, order.currentDepartment || '', order.status, order.paymentStatus, order.total, Math.max(0, order.total - order.deposit)])
-    const csv = [fields, ...rows].map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\n')
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    link.download = 'job-orders.csv'
-    link.click()
-    URL.revokeObjectURL(link.href)
+  const openFilterMenu = () => {
+    setDraftFilters({ status: statusFilter, payment: paymentFilter, staff: staffFilter, fromDate, toDate, sortBy })
+    setIsFilterMenuOpen(true)
+  }
+  const applyFilters = () => {
+    setStatusFilter(draftFilters.status)
+    setPaymentFilter(draftFilters.payment)
+    setStaffFilter(draftFilters.staff)
+    setFromDate(draftFilters.fromDate)
+    setToDate(draftFilters.toDate)
+    setSortBy(draftFilters.sortBy)
+    setIsFilterMenuOpen(false)
+  }
+  const resetFilters = () => {
+    const clearedFilters = { status: 'All statuses', payment: 'All payments', staff: 'All staff', fromDate: '', toDate: '', sortBy: 'dueDate' }
+    setDraftFilters(clearedFilters)
+    setStatusFilter(clearedFilters.status)
+    setPaymentFilter(clearedFilters.payment)
+    setStaffFilter(clearedFilters.staff)
+    setFromDate(clearedFilters.fromDate)
+    setToDate(clearedFilters.toDate)
+    setSortBy(clearedFilters.sortBy)
   }
 
+  const toggleOne = (id) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id])
+  const cancelOrder = (order) => {
+    if (['Completed', 'Cancelled'].includes(order.status) || !window.confirm(`Cancel ${order.number}?`)) return
+    const reason = window.prompt('Why is this job order being cancelled?')
+    if (!reason?.trim()) return
+    onCancelOrder(order, reason.trim())
+  }
   return (
     <div className="content-page">
-      <PageHeader eyebrow="ORDER MANAGEMENT" title="Job orders" subtitle="Search, filter, assign, and track every customer order." action={<button className="button button-primary" onClick={() => onEditOrder(null)}>＋ Create order</button>} />
+      <PageHeader eyebrow="ORDER MANAGEMENT" title="Job orders" action={<button className="button button-primary" onClick={() => onEditOrder(null)}>＋ Create order</button>} />
       <section className="surface-card orders-page-card">
         <div className="filter-toolbar">
           <label className="search-field"><span>⌕</span><input aria-label="Search job orders" placeholder="Search order, customer or service" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-          <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select>
-          <select aria-label="Filter by payment" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}><option>All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select>
-          <select aria-label="Filter by staff" value={staffFilter} onChange={(event) => setStaffFilter(event.target.value)}><option>All staff</option>{workspace.staff.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</select>
-          <label className="date-filter">Due from<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
-          <label className="date-filter">Due to<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
-          <select aria-label="Sort orders" value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="dueDate">Sort: due date</option><option value="createdAt">Sort: created</option><option value="number">Sort: order number</option><option value="status">Sort: status</option></select>
-        </div>
-        <div className="bulk-toolbar">
-          <span>{selected.length ? `${selected.length} selected` : `${filtered.length} orders`}</span>
-          <div className="bulk-actions"><button className="button button-small" onClick={exportCsv}>Export CSV</button><button className="button button-small" onClick={() => window.print()}>Export PDF</button></div>
+          <div className="order-sort-menu" ref={filterMenuRef}>
+            <button className="order-sort-trigger" type="button" aria-expanded={isFilterMenuOpen} aria-controls="secretary-order-sort-panel" onClick={() => isFilterMenuOpen ? setIsFilterMenuOpen(false) : openFilterMenu()}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg><span>Sort &amp; filter</span><svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg></button>
+            {isFilterMenuOpen && <div className="order-sort-panel" id="secretary-order-sort-panel">
+              <label>Sort by<select aria-label="Sort orders" value={draftFilters.sortBy} onChange={(event) => setDraftFilters((current) => ({ ...current, sortBy: event.target.value }))}><option value="dueDate">Due date</option><option value="createdAt">Created</option><option value="number">Order number</option><option value="status">Status</option></select></label>
+              <label>Status<select aria-label="Filter by status" value={draftFilters.status} onChange={(event) => setDraftFilters((current) => ({ ...current, status: event.target.value }))}><option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select></label>
+              <label>Payment<select aria-label="Filter by payment" value={draftFilters.payment} onChange={(event) => setDraftFilters((current) => ({ ...current, payment: event.target.value }))}><option>All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label>
+              <label>Staff<select aria-label="Filter by staff" value={draftFilters.staff} onChange={(event) => setDraftFilters((current) => ({ ...current, staff: event.target.value }))}><option>All staff</option>{workspace.staff.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label>
+              <DateRangePicker fromDate={draftFilters.fromDate} toDate={draftFilters.toDate} formatDate={formatDate} onChange={(nextFromDate, nextToDate) => setDraftFilters((current) => ({ ...current, fromDate: nextFromDate, toDate: nextToDate }))} />
+              <div className="order-sort-actions"><button className="button button-quiet" type="button" onClick={resetFilters}>Reset</button><button className="button button-primary" type="button" onClick={applyFilters}>Apply</button></div>
+            </div>}
+          </div>
         </div>
         <div className="table-scroll">
           <table className="data-table orders-table"><thead><tr><th><input type="checkbox" aria-label="Select all orders on page" checked={pageOrders.length > 0 && pageOrders.every((order) => selected.includes(order.id))} onChange={(event) => setSelected(event.target.checked ? [...new Set([...selected, ...pageOrders.map((order) => order.id)])] : selected.filter((id) => !pageOrders.some((order) => order.id === id)))} /></th><th>Order #</th><th>Customer</th><th>Service / Job</th><th>Created</th><th>Due date</th><th>Current department</th><th>Status</th><th>Payment</th><th>Total</th><th>Actions</th></tr></thead>
-            <tbody>{pageOrders.map((order) => <tr key={order.id}><td><input type="checkbox" aria-label={`Select ${order.number}`} checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)} /></td><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button></td><td>{order.customerName}</td><td>{order.service}</td><td>{formatDate(order.createdAt)}</td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td><td>{order.currentDepartment || <span className="muted">Not routed</span>}</td><td><StatusBadge order={order} /></td><td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td><td>{formatMoney(order.total)}</td><td><div className="row-actions"><button className="icon-button" title="View order" onClick={() => onOpenOrder(order)}>↗</button><button className="icon-button" title="Edit order" onClick={() => onEditOrder(order)}>✎</button></div></td></tr>)}
+            <tbody>{pageOrders.map((order) => <tr key={order.id}><td><input type="checkbox" aria-label={`Select ${order.number}`} checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)} /></td><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button></td><td>{order.customerName}</td><td>{order.service}</td><td>{formatDate(order.createdAt)}</td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td><td>{order.currentDepartment || <span className="muted">Not routed</span>}</td><td><StatusBadge order={order} /></td><td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td><td>{formatMoney(order.total)}</td><td><OrderActionMenu onView={() => onOpenOrder(order)} onEdit={() => onEditOrder(order)} onCancel={() => cancelOrder(order)} canCancel={!['Completed', 'Cancelled'].includes(order.status)} /></td></tr>)}
               {!pageOrders.length && <tr><td colSpan="11"><EmptyState title="No orders match these filters" message="Try clearing some filters or create a new order." /></td></tr>}
             </tbody>
           </table>
@@ -670,7 +876,7 @@ function OrdersPage({ workspace, onOpenOrder, onEditOrder, onUpdateOrders, initi
 }
 
 function PageHeader({ eyebrow, title, subtitle, action }) {
-  return <div className="page-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted">{subtitle}</p></div>{action}</div>
+  return <div className="page-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1>{subtitle && <p className="muted">{subtitle}</p>}</div>{action}</div>
 }
 
 function CustomerPage({ workspace }) {
@@ -703,7 +909,7 @@ function CustomerPage({ workspace }) {
   return <div className="content-page">
     <PageHeader eyebrow="RELATIONSHIPS" title="Customers" subtitle="Manage customer contacts and their job-order status." action={<span className="count-chip">{workspace.customers.length} customers</span>} />
     <div className="customer-filter-bar" role="tablist" aria-label="Customer status filters">{totals.map(([status, total]) => <button key={status} className={customerFilter === status ? 'is-active' : ''} type="button" role="tab" aria-selected={customerFilter === status} onClick={() => setCustomerFilter(status)}>{status}<b>{total}</b></button>)}</div>
-    <div className="customer-grid">{visibleCustomers.map((customer) => {
+    <div className={`customer-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>{visibleCustomers.map((customer) => {
       const customerOrders = workspace.orders.filter((order) => order.customerId === customer.id && !order.isDraft)
       const status = statusFor(customer)
       return <article className="surface-card customer-card" key={customer.id}>
@@ -842,7 +1048,7 @@ function CustomerDetailPage({ customer, orders, status, workspace, onBack }) {
               <p>{lineItems.length} {lineItems.length === 1 ? 'item' : 'items'}</p>
               {lineItems.length ? <ul>{lineItems.map((item, itemIndex) => {
                 const quantity = Math.max(0, Number(item.quantity) || 0)
-                const unitPrice = Number(item.price ?? (Number(order.price) || (totalQuantity ? Number(order.total || 0) / totalQuantity : 0)))
+                const unitPrice = Number(item.unitPrice ?? item.price ?? (Number(order.price) || (totalQuantity ? Number(order.total || 0) / totalQuantity : 0)))
                 return <li key={`${order.id}-item-${itemIndex}`}><span>{quantity}{item.unit ? ` ${item.unit}` : ''} × {item.item || item.service}</span><strong>{formatMoney(quantity * unitPrice)}</strong></li>
               })}</ul> : <p>No items recorded.</p>}
             </div>
@@ -861,19 +1067,84 @@ function CustomerDetailPage({ customer, orders, status, workspace, onBack }) {
 function CustomerOrderViewModal({ order, customer, onClose }) {
   const lineItems = Array.isArray(order.lineItems) && order.lineItems.length ? order.lineItems : [{ quantity: order.quantity || 1, unit: order.unit || '—', item: order.service || '—', price: order.price || 0 }]
   const material = order.materialPov || {}
-  return <div className="modal-backdrop customer-order-view-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="order-modal customer-order-view-modal" role="dialog" aria-modal="true" aria-labelledby="customer-order-view-title"><header className="modal-header"><div><p className="eyebrow">JOB ORDER DETAILS</p><h2 id="customer-order-view-title">{order.number || 'Job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order details" onClick={onClose}>×</button></header><div className="customer-order-view-content"><section className="view-order-section"><h3>Customer & job</h3><div className="view-order-grid"><div><span>Customer name</span><strong>{order.customerName || customer.name || '—'}</strong></div><div><span>Job / service</span><strong>{order.service || '—'}</strong></div><div><span>Phone</span><strong>{order.customerPhone || customer.phone || '—'}</strong></div><div><span>Email</span><strong>{order.customerEmail || customer.email || '—'}</strong></div><div className="view-order-full"><span>Address</span><strong>{order.customerAddress || customer.address || '—'}</strong></div><div className="view-order-full"><span>Description / notes</span><strong>{order.description || 'No description provided.'}</strong></div></div></section><section className="view-order-section"><h3>Items</h3><div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th></tr></thead><tbody>{lineItems.map((item, index) => <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(Number(item.price || order.price || 0))}</td></tr>)}</tbody></table></div></section><section className="view-order-section"><h3>Schedule & payment</h3><div className="view-order-grid"><div><span>Due date</span><strong>{order.dueDate ? formatDate(order.dueDate) : '—'}</strong></div><div><span>Due time</span><strong>{order.dueTime || '—'}</strong></div><div><span>Priority</span><strong>{order.priority || 'Normal'}</strong></div><div><span>Status</span><strong>{order.status || '—'}</strong></div><div><span>Order total</span><strong>{formatMoney(Number(order.total || 0))}</strong></div><div><span>Payment status</span><strong>{order.paymentStatus || 'Unpaid'}</strong></div></div></section>{(material.description || material.documents?.length) && <section className="view-order-section"><h3>Material POV</h3>{material.description && <p className="view-order-description">{material.description}</p>}{material.documents?.length ? <div className="view-document-list">{material.documents.map((document) => <span key={document}>{document}</span>)}</div> : null}</section>}</div><footer className="modal-actions"><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></footer></section></div>
+  return <div className="modal-backdrop customer-order-view-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="order-modal customer-order-view-modal" role="dialog" aria-modal="true" aria-labelledby="customer-order-view-title"><header className="modal-header"><div><p className="eyebrow">JOB ORDER DETAILS</p><h2 id="customer-order-view-title">{order.number || 'Job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order details" onClick={onClose}>×</button></header><div className="customer-order-view-content"><section className="view-order-section"><h3>Customer & job</h3><div className="view-order-grid"><div><span>Customer name</span><strong>{order.customerName || customer.name || '—'}</strong></div><div><span>Job / service</span><strong>{order.service || '—'}</strong></div><div><span>Phone</span><strong>{order.customerPhone || customer.phone || '—'}</strong></div><div><span>Email</span><strong>{order.customerEmail || customer.email || '—'}</strong></div><div className="view-order-full"><span>Address</span><strong>{order.customerAddress || customer.address || '—'}</strong></div><div className="view-order-full"><span>Description / notes</span><strong>{order.description || 'No description provided.'}</strong></div></div></section><section className="view-order-section"><h3>Items</h3><div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const unitPrice = Number(item.unitPrice ?? item.price ?? order.price ?? 0); return <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(unitPrice)}</td><td>{formatMoney((Number(item.quantity) || 0) * unitPrice)}</td></tr> })}</tbody></table></div></section><section className="view-order-section"><h3>Schedule & payment</h3><div className="view-order-grid"><div><span>Due date</span><strong>{order.dueDate ? formatDate(order.dueDate) : '—'}</strong></div><div><span>Due time</span><strong>{order.dueTime || '—'}</strong></div><div><span>Priority</span><strong>{order.priority || 'Normal'}</strong></div><div><span>Status</span><strong>{order.status || '—'}</strong></div><div><span>Order total</span><strong>{formatMoney(Number(order.total || 0))}</strong></div><div><span>Payment status</span><strong>{order.paymentStatus || 'Unpaid'}</strong></div></div></section>{(material.description || material.documents?.length) && <section className="view-order-section"><h3>Material POV</h3>{material.description && <p className="view-order-description">{material.description}</p>}{material.documents?.length ? <div className="view-document-list">{material.documents.map((document) => <span key={document}>{document}</span>)}</div> : null}</section>}</div><footer className="modal-actions"><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></footer></section></div>
 }
 
-function StaffPage({ workspace, onOpenOrder }) {
+export function StaffPage({ workspace, onOpenOrder }) {
   const [selectedStaffId, setSelectedStaffId] = useState('')
-  const activeStaff = workspace.staff.filter((person) => STAFF_DEPARTMENT_GROUPS[person.id])
+  const [staffDirectory, setStaffDirectory] = useState({ staff: [], departments: [], attention: [] })
+  const [staffDirectoryError, setStaffDirectoryError] = useState('')
+  const [staffDirectoryLoading, setStaffDirectoryLoading] = useState(true)
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let unsubscribe = () => {}
+    let refreshTimer = 0
+
+    const loadDirectory = async () => {
+      try {
+        const directory = await fetchStaffDirectory()
+        if (!active) return
+        setStaffDirectory(directory)
+        setStaffDirectoryError('')
+      } catch (error) {
+        if (active) setStaffDirectoryError(error instanceof Error ? error.message : 'Unable to load the staff directory.')
+      } finally {
+        if (active) setStaffDirectoryLoading(false)
+      }
+    }
+
+    void loadDirectory()
+    subscribeToSecretaryOrderProgress(() => {
+      window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => { void loadDirectory() }, 300)
+    }, (error) => {
+      if (active) setStaffDirectoryError(error.message || 'Live staff updates are unavailable.')
+    }).then((stop) => {
+      if (active) unsubscribe = stop
+      else stop()
+    }).catch((error) => {
+      if (active) setStaffDirectoryError(error instanceof Error ? error.message : 'Unable to subscribe to live staff updates.')
+    })
+
+    return () => {
+      active = false
+      window.clearTimeout(refreshTimer)
+      unsubscribe()
+    }
+  }, [])
+
+  const departmentById = useMemo(() => new Map(staffDirectory.departments.map((department) => [department.id, department.name.toUpperCase()])), [staffDirectory.departments])
+  const activeStaff = useMemo(() => staffDirectory.staff
+    .filter((person) => person.is_active)
+    .map((person, index) => ({
+      id: person.user_id,
+      name: person.display_name || person.email,
+      role: 'Production staff',
+      color: ['#e4f5eb', '#e7f0ff', '#fff0de'][index % 3],
+      departments: person.departmentIds.map((departmentId) => departmentById.get(departmentId)).filter(Boolean),
+      workload: person.workload || { inProgress: 0, waiting: 0, completedToday: 0, needsRedo: 0 },
+      lastActivity: person.lastActivity || '',
+    })), [departmentById, staffDirectory.staff])
+  const attentionItems = useMemo(() => {
+    const orderById = new Map(workspace.orders.map((order) => [order.id, order]))
+    return staffDirectory.attention
+      .map((item) => ({ ...item, order: orderById.get(item.order_id) || null }))
+      .filter((item) => item.order)
+  }, [staffDirectory.attention, workspace.orders])
   const selectedStaff = activeStaff.find((person) => person.id === selectedStaffId)
 
   if (selectedStaff) {
     return <StaffDetailPage
       key={selectedStaff.id}
       staff={selectedStaff}
-      departments={STAFF_DEPARTMENT_GROUPS[selectedStaff.id]}
+      departments={selectedStaff.departments}
       orders={workspace.orders.filter((order) => !order.isDraft)}
       workspace={workspace}
       onOpenOrder={onOpenOrder}
@@ -882,17 +1153,51 @@ function StaffPage({ workspace, onOpenOrder }) {
   }
 
   return <div className="content-page">
-    <PageHeader eyebrow="TEAM" title="Staff & assignments" subtitle="Workload and open assignments by team member." action={<span className="count-chip">{activeStaff.length} active staff</span>} />
-    <div className="staff-grid">{activeStaff.map((person) => {
-      const assigned = workspace.orders.filter((order) => order.assignedTo === person.id && !['Completed', 'Cancelled'].includes(order.status) && !order.isDraft)
-      const departments = STAFF_DEPARTMENT_GROUPS[person.id]
-      return <section className="surface-card staff-card" key={person.id}>
-        <div className="staff-identity"><Avatar name={person.name} color={person.color} /><div><h3>{person.name}</h3><small>{person.role}</small></div><b className="staff-count">{assigned.length}</b></div>
-        <div className="staff-department-chips">{departments.map((department) => <span key={department}>{department}</span>)}</div>
-        <div className="staff-orders">{assigned.slice(0, 4).map((order) => <button key={order.id} type="button" onClick={() => onOpenOrder(order)}><span>{order.number}</span><small>{order.service}</small></button>)}{assigned.length > 4 && <small>+{assigned.length - 4} more orders</small>}</div>
-        <button className="button button-small staff-card-open" type="button" onClick={() => setSelectedStaffId(person.id)}>View staff details</button>
-      </section>
-    })}</div>
+    <PageHeader eyebrow="TEAM" title="Staff & assignments" subtitle="Live workload and production steps by team member." action={<span className="count-chip">{activeStaff.length} active staff</span>} />
+    {staffDirectoryError && <div className="staff-action-message is-error" role="alert">Unable to load staff assignments: {staffDirectoryError}</div>}
+    {staffDirectoryLoading ? <div className="surface-card staff-state-card">Loading staff assignments…</div> : <>
+      {attentionItems.length > 0 && <section className="surface-card staff-attention-card" aria-labelledby="staff-attention-title">
+        <div className="section-heading">
+          <div><p className="eyebrow">PRODUCTION</p><h2 id="staff-attention-title">Needs attention</h2><p className="muted">Steps that are waiting, running long, or sent back for redo.</p></div>
+          <span className="count-chip">{attentionItems.length}</span>
+        </div>
+        <div className="staff-attention-list">{attentionItems.map((item) => {
+          const isRedo = item.severity === 'redo'
+          const label = isRedo
+            ? `${item.department || 'Production'} needs redo`
+            : item.severity === 'slow'
+              ? `${item.department || 'Production'} is running long`
+              : `${item.department || 'Production'} is waiting for staff`
+          return <button className={`staff-attention-item severity-${item.severity}`} key={item.id} type="button" onClick={() => onOpenOrder(item.order)}>
+            <span className="staff-attention-mark" aria-hidden="true">{isRedo ? '↺' : '!'}</span>
+            <span className="staff-attention-copy">
+              <strong>{label}</strong>
+              <small>{item.order.number} · {item.order.customerName || 'Customer not set'}{item.assignedStaffName ? ` · ${item.assignedStaffName}` : ''}</small>
+              {isRedo && item.reject_reason && <small className="staff-attention-reason">Reason: {item.reject_reason}</small>}
+            </span>
+            <span className="staff-attention-age">{isRedo ? 'Redo' : formatDuration(item.ageMs)}</span>
+          </button>
+        })}</div>
+      </section>}
+      <div className="staff-grid">{activeStaff.map((person) => {
+        const departments = person.departments
+        const workload = person.workload
+        return <section className="surface-card staff-card" key={person.id}>
+          <div className="staff-card-header"><Avatar name={person.name} color={person.color} /><span className="customer-status customer-status-active">Active</span></div>
+          <h3>{person.name}</h3>
+          <p>{person.role}</p>
+          <small>{departments.length ? departments.join(' · ') : 'No department assigned'}</small>
+          <div className="staff-card-metrics">
+            <span><b>{workload.inProgress}</b><small>In progress</small></span>
+            <span><b>{workload.waiting}</b><small>Waiting</small></span>
+            <span><b>{workload.completedToday}</b><small>Done today</small></span>
+            <span className={workload.needsRedo ? 'is-alert' : ''}><b>{workload.needsRedo}</b><small>Redo</small></span>
+          </div>
+          <p className="staff-card-activity">{workload.inProgress + workload.needsRedo} assigned · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
+          <button className="button button-small staff-card-open" type="button" onClick={() => setSelectedStaffId(person.id)}>View staff details</button>
+        </section>
+      })}</div>
+    </>}
   </div>
 }
 
@@ -900,10 +1205,84 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
   const idPrefix = useId()
   const [activeTab, setActiveTab] = useState('info')
   const [viewOrder, setViewOrder] = useState(null)
-  const departmentOrders = (department) => orders.filter((order) => {
-    return order.currentDepartment === department
-  })
-  const openAssignments = orders.filter((order) => departments.includes(order.currentDepartment) && !['Completed', 'Cancelled'].includes(order.status))
+  const orderIdsKey = JSON.stringify(orders.map((order) => order.id).sort())
+  const [workflowState, setWorkflowState] = useState({ orderIdsKey: '', steps: [], error: '' })
+
+  useEffect(() => {
+    const orderIds = JSON.parse(orderIdsKey)
+    let active = true
+    let unsubscribe = () => {}
+
+    const refreshWorkflow = async () => {
+      try {
+        const steps = await fetchSecretaryOrderStepStates(orderIds)
+        if (active) setWorkflowState({ orderIdsKey, steps, error: '' })
+      } catch (error) {
+        if (active) {
+          setWorkflowState((current) => ({
+            orderIdsKey,
+            steps: current.orderIdsKey === orderIdsKey ? current.steps : [],
+            error: error instanceof Error ? error.message : 'Unable to load current department assignments.',
+          }))
+        }
+      }
+    }
+
+    setWorkflowState({ orderIdsKey, steps: [], error: '' })
+    void refreshWorkflow()
+    subscribeToSecretaryOrderProgress(() => { void refreshWorkflow() }, (error) => {
+      if (active) {
+        setWorkflowState((current) => ({
+          orderIdsKey,
+          steps: current.orderIdsKey === orderIdsKey ? current.steps : [],
+          error: error.message || 'Live department assignment updates are unavailable.',
+        }))
+      }
+    }).then((stop) => {
+      if (active) unsubscribe = stop
+      else stop()
+    }).catch((error) => {
+      if (active) {
+        setWorkflowState((current) => ({
+          orderIdsKey,
+          steps: current.orderIdsKey === orderIdsKey ? current.steps : [],
+          error: error instanceof Error ? error.message : 'Live department assignment updates are unavailable.',
+        }))
+      }
+    })
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [orderIdsKey])
+
+  const workflowSteps = workflowState.orderIdsKey === orderIdsKey ? workflowState.steps : []
+  const currentDepartmentByOrderId = useMemo(() => {
+    const currentDepartments = new Map()
+    const workflowOrderIds = new Set()
+    for (const step of workflowSteps) {
+      workflowOrderIds.add(step.order_id)
+      if (step.status !== 'Completed' && !currentDepartments.has(step.order_id)) {
+        currentDepartments.set(step.order_id, step.department.trim().toUpperCase())
+      }
+    }
+    for (const orderId of workflowOrderIds) {
+      if (!currentDepartments.has(orderId)) currentDepartments.set(orderId, '')
+    }
+    return currentDepartments
+  }, [workflowSteps])
+  const getCurrentDepartment = (order) => currentDepartmentByOrderId.has(order.id)
+    ? currentDepartmentByOrderId.get(order.id)
+    : (order.currentDepartment || '').trim().toUpperCase()
+  const departmentOrders = (department) => orders.filter((order) => (
+    !['Completed', 'Cancelled'].includes(order.status)
+      && getCurrentDepartment(order) === department.trim().toUpperCase()
+  ))
+  const openAssignments = orders.filter((order) => (
+    departments.some((department) => getCurrentDepartment(order) === department.trim().toUpperCase())
+      && !['Completed', 'Cancelled'].includes(order.status)
+  ))
   const tabs = [
     { key: 'info', label: 'Info' },
     ...departments.map((department) => ({ key: department, label: department, count: departmentOrders(department).length })),
@@ -911,6 +1290,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
 
   return <><div className="content-page customer-detail-page staff-detail-page">
     <PageHeader eyebrow="STAFF PROFILE" title={staff.name} subtitle="Staff information and departmental assignments." action={<button className="button" type="button" onClick={onBack}>← Back to staff</button>} />
+    {workflowState.orderIdsKey === orderIdsKey && workflowState.error && <div className="staff-action-message is-error" role="alert">Unable to refresh department assignments: {workflowState.error}</div>}
     <div className="customer-detail-tabs" role="tablist" aria-label={`${staff.name} details`}>
       {tabs.map((tab) => <button key={tab.key} id={`${idPrefix}-${tab.key}-tab`} className={activeTab === tab.key ? 'is-active' : ''} type="button" role="tab" aria-selected={activeTab === tab.key} aria-controls={`${idPrefix}-${tab.key}-panel`} onClick={() => setActiveTab(tab.key)}>{tab.label}{tab.count !== undefined && <b>{tab.count}</b>}</button>)}
     </div>
@@ -951,7 +1331,7 @@ function GenericPage({ page, workspace, onOpenOrder, onEditOrder, role, onSaveSe
     const scheduleState = (order) => ['Completed', 'Cancelled'].includes(order.status) ? 'Done' : ['New', 'Confirmed'].includes(order.status) ? 'Pending' : 'Active'
     const statusTotals = ['All', 'Active', 'Pending', 'Done'].map((status) => [status, status === 'All' ? workspace.orders.length : workspace.orders.filter((order) => scheduleState(order) === status).length])
     const future = [...workspace.orders].filter((order) => scheduleStatus === 'All' || scheduleState(order) === scheduleStatus).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-    return <div className="content-page"><PageHeader eyebrow="PLANNING" title="Schedule & deadlines" subtitle="Upcoming deliveries and due dates at a glance." /><div className="customer-filter-bar schedule-status-bar" role="tablist" aria-label="Schedule status filters">{statusTotals.map(([status, total]) => <button key={status} className={scheduleStatus === status ? 'is-active' : ''} role="tab" aria-selected={scheduleStatus === status} onClick={() => setScheduleStatus(status)}>{status}<b>{total}</b></button>)}</div><div className="surface-card schedule-page-list">{future.map((order) => <div className="schedule-row" key={order.id}><div className="schedule-day"><b>{new Date(`${order.dueDate}T00:00:00`).getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${order.dueDate}T00:00:00`))}</small></div><div className="schedule-info"><strong>{order.service}</strong><small>{order.number} · {order.customerName} · {order.dueTime || '16:00'}</small></div><StatusBadge order={order} /><button className="button button-small" onClick={() => onOpenOrder(order)}>Details</button></div>)}{!future.length && <EmptyState title={`No ${scheduleStatus.toLowerCase()} orders`} message="Try another schedule status." />}</div></div>
+    return <div className="content-page secretary-schedule-page"><PageHeader eyebrow="PLANNING" title="Schedule & deadlines" subtitle="Upcoming deliveries and due dates at a glance." /><div className="customer-filter-bar schedule-status-bar" role="tablist" aria-label="Schedule status filters">{statusTotals.map(([status, total]) => <button key={status} className={scheduleStatus === status ? 'is-active' : ''} role="tab" aria-selected={scheduleStatus === status} onClick={() => setScheduleStatus(status)}>{status}<b>{total}</b></button>)}</div><div className="surface-card schedule-page-list"><div className="schedule-list-header" aria-hidden="true"><span>Due date</span><span>Order details</span><span>Status</span><span>Action</span></div>{future.map((order) => <div className="schedule-row" key={order.id}><div className="schedule-day"><b>{new Date(`${order.dueDate}T00:00:00`).getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${order.dueDate}T00:00:00`))}</small></div><div className="schedule-info"><strong>{order.service}</strong><small>{order.number} · {order.customerName} · {order.dueTime || '16:00'}</small></div><StatusBadge order={order} /><button className="button button-small" onClick={() => onOpenOrder(order)}>Details</button></div>)}{!future.length && <EmptyState title={`No ${scheduleStatus.toLowerCase()} orders`} message="Try another schedule status." />}</div></div>
   }
 
   if (page === 'Staff / Assignments') return <StaffPage workspace={workspace} onOpenOrder={onOpenOrder} />
@@ -985,7 +1365,6 @@ function ReportsPage({ workspace }) {
   const [config, setConfig] = useState(defaultConfig)
   const [generatedConfig, setGeneratedConfig] = useState(null)
   const [generationError, setGenerationError] = useState('')
-  const [chartReplayKey, setChartReplayKey] = useState(0)
   const staffById = useMemo(() => Object.fromEntries(workspace.staff.map((person) => [person.id, person])), [workspace.staff])
   const customers = [...new Set(workspace.orders.map((order) => order.customerName).filter(Boolean))].sort()
   const items = [...new Set(workspace.orders.flatMap((order) => (
@@ -1032,7 +1411,6 @@ function ReportsPage({ workspace }) {
     setConfig(defaultConfig())
     setGeneratedConfig(null)
     setGenerationError('')
-    setChartReplayKey((current) => current + 1)
   }
 
   const report = useMemo(() => buildReportData(workspace.orders, staffById, generatedConfig), [generatedConfig, staffById, workspace.orders])
@@ -1138,7 +1516,6 @@ function ReportsPage({ workspace }) {
         {!report.orders.length && <tbody><tr><td colSpan={visibleColumns.length}><EmptyState title="No orders match these settings" message="Adjust the filters and generate the report again." /></td></tr></tbody>}
       </table></div>
     </section>}
-    <div key={chartReplayKey} className="dashboard-grid report-grid report-analytics"><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">VOLUME</p><h2>Orders created this week</h2></div></div><TrendChart orders={workspace.orders} /></section><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">PIPELINE</p><h2>Status distribution</h2></div></div><StatusChart orders={workspace.orders} /></section><section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">REVENUE</p><h2>Deposit trend</h2></div></div><RevenueChart orders={workspace.orders} /></section></div>
   </div>
 }
 
@@ -1148,18 +1525,22 @@ function SettingsPage({ workspace, role, onSaveSettings }) {
   return <div className="content-page"><PageHeader eyebrow="WORKSPACE" title="Settings" subtitle="Preferences and access controls for the order workspace." /><form className="surface-card settings-card" onSubmit={(event) => { event.preventDefault(); onSaveSettings(settings) }}><div><h2>Order preferences</h2><p>Configure how new job orders are numbered and when deadlines need attention.</p></div><div className="settings-form-grid"><label className="field">Order number prefix<input value={settings.orderPrefix} maxLength="6" disabled={!isAdmin} onChange={(event) => setSettings({ ...settings, orderPrefix: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} /></label><label className="field">Deadline reminder (days)<input type="number" min="0" max="30" value={settings.reminderDays} disabled={!isAdmin} onChange={(event) => setSettings({ ...settings, reminderDays: Number(event.target.value) })} /></label><label className="field field-wide">Business name<input value={settings.businessName} disabled={!isAdmin} onChange={(event) => setSettings({ ...settings, businessName: event.target.value })} /></label></div>{isAdmin ? <button className="button button-primary settings-save" type="submit">Save settings</button> : <p className="settings-callout">Admin access is required to change workspace settings. Secretaries can create, edit, assign, and update orders.</p>}<div className="settings-divider" /><div><h2>Data & security</h2><p>This demo saves data in this browser. Use a protected API and database to share data between staff and enforce role permissions in production.</p></div></form></div>
 }
 
-function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, readOnly = false }) {
+export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, readOnly = false }) {
   const isEditing = Boolean(order?.id)
   const [form, setForm] = useState(() => getOrderFormValues(order, workspace))
   const [errors, setErrors] = useState({})
   const [modalStep, setModalStep] = useState(1)
   const [proofDepartment, setProofDepartment] = useState('')
+  const [proofImages, setProofImages] = useState([])
   const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false)
   const lineItems = form.lineItems || []
   const totalQuantity = lineItems.reduce((sum, item) => item.item.trim()
     ? sum + Math.max(0, Number(item.quantity) || 0)
     : sum, 0)
-  const total = Math.max(0, totalQuantity * Number(form.price || 0) - Number(form.discount || 0))
+  const lineItemTotal = lineItems.reduce((sum, item) => item.item.trim()
+    ? sum + Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
+    : sum, 0)
+  const total = Math.max(0, lineItemTotal - Number(form.discount || 0))
   const balance = Math.max(0, total - Number(form.deposit || 0))
 
   const setField = (field, value) => setForm((current) => ({ ...current, [field]: value }))
@@ -1175,7 +1556,7 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   const addLineItem = () => {
     setForm((current) => ({
       ...current,
-      lineItems: [...(current.lineItems || []), { quantity: 1, unit: '', item: '' }],
+      lineItems: [...(current.lineItems || []), { quantity: 1, unit: '', item: '', unitPrice: 0 }],
     }))
     setErrors((current) => ({ ...current, lineItems: undefined }))
   }
@@ -1212,7 +1593,7 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
     }
     if (phone && !/^09\d{9}$/.test(phone)) nextErrors.customerPhone = 'Enter an 11-digit mobile number starting with 09.'
     if (email && !isValidGmailAddress(email)) nextErrors.customerEmail = 'Enter a valid Gmail address ending in @gmail.com.'
-    if (Number(form.price) < 0 || Number(form.discount) < 0) nextErrors.price = 'Amounts cannot be negative.'
+    if (Number(form.discount) < 0) nextErrors.price = 'Amounts cannot be negative.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
     const status = isDraft ? 'New' : form.status === 'New' ? 'Confirmed' : form.status
@@ -1228,12 +1609,13 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
       quantity: Number(item.quantity) || 0,
       unit: item.unit || '',
       item: item.item.trim(),
+      unitPrice: Math.max(0, Number(item.unitPrice) || 0),
     }))
     const firstLineItem = savedLineItems[0] || { quantity: 0, unit: '', item: '' }
     onSave({
       ...form,
       lineItems: savedLineItems,
-      price: Number(form.price) || 0,
+      price: lineItemTotal,
       discount: Number(form.discount) || 0,
       quantity: totalQuantity,
       unit: firstLineItem.unit,
@@ -1254,7 +1636,26 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
   }
 
   const printSlip = () => window.print()
-  const requestClose = () => setCloseConfirmationOpen(true)
+  const continueToMaterialPov = () => {
+    const lineItemErrors = lineItems.map((item) => ({
+      unit: !item.unit ? 'Choose a unit.' : '',
+      item: !item.item.trim() ? 'Enter an item name.' : '',
+    }))
+    if (lineItemErrors.some((item) => item.unit || item.item)) {
+      setErrors((current) => ({ ...current, lineItems: lineItemErrors }))
+      return
+    }
+    setErrors((current) => ({ ...current, lineItems: undefined }))
+    setModalStep(2)
+  }
+  const requestClose = () => {
+    if (!isEditing && !readOnly) setCloseConfirmationOpen(true)
+    else onClose()
+  }
+  const viewProofImages = (department, images) => {
+    setProofDepartment(department)
+    setProofImages(images)
+  }
 
   return (
     <div className="modal-backdrop">
@@ -1264,23 +1665,24 @@ function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, role, re
           <fieldset className="order-form-fields" disabled={readOnly}>
           <div className="form-section"><h3>Customer & job</h3>
             <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', normalizePhoneInput(event.target.value))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
-            <div className="job-item-table-wrap"><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button><table className="job-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th></tr></thead><tbody>{lineItems.map((item, index) => {
+            <div className="job-item-table-wrap"><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button><table className="job-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead><tbody>{lineItems.map((item, index) => {
               const rowErrors = errors.lineItems?.[index] || {}
-              return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select></td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td></tr>
+              const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
+              return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice ?? 0} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} /></td><td className="job-item-amount"><span>{formatMoney(amount)}</span><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
             })}</tbody></table></div>
-            {readOnly && <DepartmentProgressView form={form} onViewImages={setProofDepartment} />}
+            {order?.id && <DepartmentProgressView form={form} orderId={order.id} onViewImages={viewProofImages} />}
             <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
           </div>
           <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label><label className="field"><span className="field-label">Due time</span><input type="time" value={form.dueTime || '16:00'} onChange={(event) => setField('dueTime', event.target.value)} /></label>{isEditing && <label className="field"><span className="field-label">Status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{readOnly && <DepartmentProgressView form={form} onViewImages={setProofDepartment} />}{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
-          <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Unit price<input type="number" min="0" step="0.01" value={form.price} onChange={(event) => setAmountField('price', event.target.value)} /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setAmountField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
-          <section className="form-section material-pov-section"><div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Record the material and document details for production.</p></div><span className="count-chip">{form.number || 'New order'}</span></div><div className="material-pov-grid"><div className="material-linked-items"><span className="field-label">Job order items <small>From Job Order</small></span><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th></tr></thead><tbody>{lineItems.map((item, index) => <tr key={index}><td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td></tr>)}</tbody></table></div></div><label className="field field-full"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label><label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label></div><div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div><div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div></section>
+          <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setAmountField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
+          <section className="form-section material-pov-section"><div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Record the material and document details for production.</p></div><span className="count-chip">{form.number || 'New order'}</span></div><div className="material-pov-grid"><div className="material-linked-items"><span className="field-label">Job order items <small>From Job Order</small></span><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0); return <tr key={index}><td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td><td>{formatMoney(Number(item.unitPrice) || 0)}</td><td>{formatMoney(amount)}</td></tr> })}</tbody></table></div></div><label className="field field-full"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label><label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label></div><div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div><div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div></section>
           <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
           <div className="material-step-summary"><div className="total-summary"><span>Order total <strong>{formatMoney(total)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
-          </fieldset>{readOnly && modalStep === 1 && <section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button><button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button><button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
+          </fieldset>{readOnly && modalStep === 1 && <section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
       {closeConfirmationOpen && <div className="order-close-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="close-order-title" aria-describedby="close-order-description"><div className="order-close-confirmation-card"><h3 id="close-order-title">Close this job order?</h3><p id="close-order-description">Any unsaved changes will be lost.</p><div className="order-close-confirmation-actions"><button className="button button-quiet" type="button" onClick={() => setCloseConfirmationOpen(false)}>No, keep editing</button><button className="button button-danger" type="button" onClick={onClose}>Yes, close</button></div></div></div>}
-      {proofDepartment && <DepartmentProofModal department={proofDepartment} images={(form.departmentProofs || {})[proofDepartment] || []} onClose={() => setProofDepartment('')} />}
+      {proofDepartment && <DepartmentProofModal department={proofDepartment} images={proofImages} onClose={() => setProofDepartment('')} />}
     </div>
   )
 }
@@ -1346,10 +1748,17 @@ function OrderDrawer({ order, workspace, onClose, onEdit, onUpdateOrder, role })
 
 export default function Dashboard() {
   const [workspace, setWorkspace] = useState(loadWorkspace)
+  const workspaceRef = useRef(workspace)
+  const remoteWorkspaceSnapshotRef = useRef(null)
   const [cloudReady, setCloudReady] = useState(!cloudEnabled())
-  const [page, setPage] = useState('Dashboard')
+  const [dashboardLoadError, setDashboardLoadError] = useState('')
+  const [page, setPage] = useState(() => {
+    const savedPage = sessionStorage.getItem(SECRETARY_PAGE_KEY)
+    return SECRETARY_PAGES.includes(savedPage) ? savedPage : 'Dashboard'
+  })
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rgSimbulanTheme') === 'dark')
   const [notificationOpen, setNotificationOpen] = useState(false)
+  const [dismissedNotificationKeys, setDismissedNotificationKeys] = useState(() => new Set())
   const [profileOpen, setProfileOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -1357,34 +1766,148 @@ export default function Dashboard() {
   const [drawerOrderId, setDrawerOrderId] = useState('')
   const [activeFilter, setActiveFilter] = useState('all')
   const [toast, setToast] = useState('')
-  const role = sessionStorage.getItem('rgSimbulanUserRole') || 'secretary'
-  const displayName = role === 'admin' ? 'Administrator' : 'Maria Santos'
+  const [role, setRole] = useState(() => cloudEnabled() ? '' : (sessionStorage.getItem('rgSimbulanUserRole') || 'secretary'))
+  const [authReady, setAuthReady] = useState(!cloudEnabled())
+  const [displayName, setDisplayName] = useState('Account')
   const drawerOrder = workspace.orders.find((order) => order.id === drawerOrderId)
   const reminderDate = dateAfterDays(workspace.settings?.reminderDays ?? 2)
   const notificationOrders = workspace.orders.filter((order) => isOverdue(order) || (order.dueDate <= reminderDate && order.status !== 'Completed' && order.status !== 'Cancelled') || (order.status !== 'Completed' && !order.assignedTo))
+  const notificationItems = notificationOrders.map((order) => {
+    const alert = isOverdue(order) ? 'Overdue' : order.dueDate === todayISO() ? 'Due today' : 'Needs assignment'
+    return { order, alert, key: `${order.id}:${alert}` }
+  })
+  const visibleNotificationItems = notificationItems.filter(({ key }) => !dismissedNotificationKeys.has(key))
 
+  useEffect(() => { workspaceRef.current = workspace }, [workspace])
   useEffect(() => {
+    sessionStorage.setItem(SECRETARY_PAGE_KEY, page)
+  }, [page])
+  useEffect(() => {
+    if (!cloudEnabled() || !supabase) return undefined
     let active = true
-    if (!cloudEnabled()) return undefined
-    fetchCloudWorkspace()
-      .then((cloudWorkspace) => {
-        if (!active || !cloudWorkspace) return
-        setWorkspace(reconcileCustomersWithOrders(cloudWorkspace))
-      })
-      .catch((error) => {
-        console.error('Failed to load cloud workspace:', error)
-        if (active) setToast('Cloud data could not be loaded. Check the Supabase setup and refresh.')
-      })
-      .finally(() => { if (active) setCloudReady(true) })
+    const clearStoredSession = () => {
+      sessionStorage.removeItem(SESSION_KEY)
+      sessionStorage.removeItem('rgSimbulanUserRole')
+    }
+
+    const verifyAccountRole = async () => {
+      const { data: { user }, error } = await supabase.auth.getUser()
+      if (!active) return
+      if (error || !user) {
+        clearStoredSession()
+        window.location.replace('/')
+        return
+      }
+
+      const verifiedRole = getUserAppRole(user)
+      if (verifiedRole === 'admin') {
+        sessionStorage.setItem(SESSION_KEY, 'active')
+        sessionStorage.setItem('rgSimbulanUserRole', 'admin')
+        window.location.replace('/src/admin/index.html')
+        return
+      }
+      if (verifiedRole === 'staff') {
+        sessionStorage.setItem(SESSION_KEY, 'active')
+        sessionStorage.setItem('rgSimbulanUserRole', 'staff')
+        window.location.replace('/src/staff/index.html')
+        return
+      }
+      if (verifiedRole !== 'admin' && verifiedRole !== 'secretary') {
+        clearStoredSession()
+        await supabase.auth.signOut()
+        window.location.replace('/')
+        return
+      }
+      const accountStatus = await getAppAccountStatus(supabase, user)
+      if (!accountStatus.isActive) {
+        clearStoredSession()
+        await supabase.auth.signOut()
+        window.location.replace('/')
+        return
+      }
+
+      sessionStorage.setItem(SESSION_KEY, 'active')
+      sessionStorage.setItem('rgSimbulanUserRole', verifiedRole)
+      setDisplayName(user.user_metadata?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Account')
+      setRole(verifiedRole)
+      setAuthReady(true)
+    }
+
+    verifyAccountRole().catch((error) => {
+      console.error('Unable to verify Secretary workspace account:', error)
+      if (!active) return
+      clearStoredSession()
+      window.location.replace('/')
+    })
+
     return () => { active = false }
   }, [])
   useEffect(() => {
+    let active = true
+    let unsubscribe = () => {}
+    if (!cloudEnabled() || !authReady || !['admin', 'secretary'].includes(role)) return undefined
+    let receivedRealtimeWorkspace = false
+    const applyCloudWorkspace = (cloudWorkspace) => {
+      if (!active || !cloudWorkspace) return
+      const nextWorkspace = reconcileCustomersWithOrders(cloudWorkspace)
+      const serializedWorkspace = stableSerialize(nextWorkspace)
+      if (serializedWorkspace === stableSerialize(workspaceRef.current)) return
+      workspaceRef.current = nextWorkspace
+      remoteWorkspaceSnapshotRef.current = serializedWorkspace
+      setWorkspace(nextWorkspace)
+    }
+    const reportRealtimeError = (error) => {
+      console.error('Realtime workspace subscription failed:', error)
+      if (active) setToast('Live updates are unavailable. Check the Realtime migration and Supabase connection.')
+    }
+    const loadSharedWorkspace = async () => {
+      try {
+        try {
+          const stopSubscription = await subscribeToCloudWorkspace((cloudWorkspace) => {
+            receivedRealtimeWorkspace = true
+            applyCloudWorkspace(cloudWorkspace)
+          }, reportRealtimeError)
+          if (active) unsubscribe = stopSubscription
+          else stopSubscription()
+        } catch (error) {
+          reportRealtimeError(error)
+        }
+        if (!active) return
+        const cloudWorkspace = await fetchCloudWorkspace()
+        if (active) setDashboardLoadError('')
+        if (!receivedRealtimeWorkspace && cloudWorkspace) applyCloudWorkspace(cloudWorkspace)
+      } catch (error) {
+        console.error('Failed to load shared cloud workspace:', error)
+        if (active) setDashboardLoadError('Could not load the latest workspace data.')
+        if (active) setToast(error?.code === '42501'
+          ? error.message
+          : 'Cloud data could not be loaded. Check the Supabase setup.')
+      } finally {
+        if (active) setCloudReady(true)
+      }
+    }
+    loadSharedWorkspace()
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [authReady, role])
+  useEffect(() => {
+    if (!authReady || !['admin', 'secretary'].includes(role)) return
     saveWorkspace(workspace)
-    if (cloudReady && cloudEnabled()) saveCloudWorkspace(workspace).catch((error) => {
+    if (!cloudReady || !cloudEnabled()) return
+    const serializedWorkspace = stableSerialize(workspace)
+    if (remoteWorkspaceSnapshotRef.current === serializedWorkspace) {
+      remoteWorkspaceSnapshotRef.current = null
+      return
+    }
+    saveCloudWorkspace(workspace).catch((error) => {
       console.error('Failed to save cloud workspace:', error)
-      setToast('Cloud save failed. Check the Supabase setup; your changes are not saved.')
+      setToast(error?.code === '42501'
+        ? error.message
+        : 'Cloud save failed. Check the Supabase setup; your changes are not saved.')
     })
-  }, [workspace, cloudReady])
+  }, [workspace, cloudReady, authReady, role])
   useEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
     localStorage.setItem('rgSimbulanTheme', darkMode ? 'dark' : 'light')
@@ -1445,6 +1968,17 @@ export default function Dashboard() {
     addActivity(`${order.number}: ${message} by ${displayName}`)
   }
 
+  const cancelOrder = (order, reason) => {
+    if (['Completed', 'Cancelled'].includes(order.status)) return
+    updateOrder({
+      ...order,
+      status: 'Cancelled',
+      cancelReason: reason,
+      history: [...(order.history || []), { status: 'Cancelled', user: displayName, date: todayISO(), note: `Order cancelled: ${reason}` }],
+    }, 'Order cancelled')
+    setToast(`${order.number} cancelled.`)
+  }
+
   const updateStatus = (id, status) => {
     const order = workspace.orders.find((entry) => entry.id === id)
     if (!order || order.status === status) return
@@ -1494,6 +2028,15 @@ export default function Dashboard() {
     window.location.replace('/')
   }
 
+  if (cloudEnabled() && !authReady) {
+    return <BrandLoading />
+  }
+
+  if (role === 'staff') {
+    window.location.replace('/src/staff/index.html')
+    return null
+  }
+
   if (sessionStorage.getItem(SESSION_KEY) !== 'active') {
     window.location.replace('/')
     return null
@@ -1504,7 +2047,7 @@ export default function Dashboard() {
       {mobileNavOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
       <aside className="app-sidebar">
         <a className="brand-lockup" href="#dashboard" onClick={(event) => { event.preventDefault(); setPage('Dashboard') }}><img src={logo} alt="Simbulan Industries Philippines, Inc." /><strong>Secretary Management</strong></a>
-        <button className="sidebar-collapse-toggle" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}><span aria-hidden="true">{sidebarCollapsed ? '>' : '<'}</span></button>
+        <button className="sidebar-collapse-toggle" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={sidebarCollapsed ? 'm9 18 6-6-6-6' : 'm15 18-6-6 6-6'} /></svg></button>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="primary-nav" aria-label="Main navigation">
           {NAV_ITEMS.map(([label, icon]) => <button key={label} className={`nav-link ${page === label || (label === 'Create Order' && modalOrder !== undefined) ? 'nav-active' : ''}`} onClick={() => { setMobileNavOpen(false); if (label === 'Create Order') { newOrder(); return } setPage(label); setActiveFilter('all') }}><Icon>{icon}</Icon><span>{label}</span></button>)}
@@ -1516,14 +2059,20 @@ export default function Dashboard() {
           <button className="mobile-menu" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((value) => !value)}>☰</button>
           <div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{page}</strong></div>
           <div className="topbar-actions">
-            <div className="popover-anchor"><button className="top-icon-button notification-button" aria-label={`${notificationOrders.length} notifications`} onClick={() => setNotificationOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{notificationOrders.length > 0 && <i>{Math.min(notificationOrders.length, 9)}</i>}</button>{notificationOpen && <div className="popover notification-popover"><strong>Notifications</strong><small>{notificationOrders.length} order alerts need attention</small>{notificationOrders.slice(0, 5).map((order) => <button key={order.id} onClick={() => { setDrawerOrderId(order.id); setNotificationOpen(false) }}><span className="notification-dot" /><span>{isOverdue(order) ? 'Overdue' : order.dueDate === todayISO() ? 'Due today' : 'Needs assignment'}<small>{order.number} · {order.customerName}</small></span></button>)}{!notificationOrders.length && <p>You're all caught up.</p>}</div>}</div>
+            <div className="popover-anchor"><button className="top-icon-button notification-button" aria-label={`${visibleNotificationItems.length} notifications`} onClick={() => setNotificationOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{visibleNotificationItems.length > 0 && <i>{Math.min(visibleNotificationItems.length, 9)}</i>}</button>{notificationOpen && <div className="popover notification-popover"><strong>Notifications</strong><small>{visibleNotificationItems.length} order alerts need attention</small>{visibleNotificationItems.slice(0, 5).map(({ order, alert, key }) => {
+              const label = order.number || 'Job order'
+              return <div className="notification-entry" key={key}>
+                <button className="notification-item-open" type="button" onClick={() => { setDrawerOrderId(order.id); setNotificationOpen(false) }}><span className="notification-dot" /><span className="notification-item-copy">{alert}<small>{label} · {order.customerName || 'Customer not set'}</small></span></button>
+                <button className="notification-dismiss" type="button" aria-label={`Dismiss ${alert.toLowerCase()} alert for ${label}`} onClick={() => setDismissedNotificationKeys((current) => new Set(current).add(key))}>×</button>
+              </div>
+            })}{!visibleNotificationItems.length && <p>You're all caught up.</p>}</div>}</div>
             <div className="popover-anchor"><button className="profile-button" onClick={() => setProfileOpen((value) => !value)}><Avatar name={displayName} /><span><strong>{displayName}</strong><small>{role === 'admin' ? 'Admin' : 'Secretary'}</small></span></button>{profileOpen && <div className="popover profile-popover"><strong>{displayName}</strong><small>{role === 'admin' ? 'Administrator' : 'Secretary account'}</small><button className={`profile-theme-toggle ${darkMode ? 'is-on' : ''}`} aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`} title={`Switch to ${darkMode ? 'light' : 'dark'} mode`} onClick={() => setDarkMode((value) => !value)}><span>Appearance</span><span className="theme-symbol" aria-hidden="true">{darkMode ? <svg viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" /></svg> : <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}</span></button><button onClick={() => { setPage('Settings'); setProfileOpen(false) }}>Account settings</button><button onClick={logout}>Sign out</button></div>}</div>
           </div>
         </header>
         <div className="page-content">
           <div key={page} className="page-transition">
-          {page === 'Dashboard' ? <DashboardPage workspace={{ ...workspace, orders: visibleOrders }} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
-            : page === 'Job Orders' ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onUpdateOrders={updateMany} />
+          {page === 'Dashboard' ? <DashboardPage workspace={workspace} loading={!cloudReady} error={dashboardLoadError} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
+            : page === 'Job Orders' ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onCancelOrder={cancelOrder} onUpdateOrders={updateMany} />
               : <GenericPage page={page} workspace={workspace} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} role={role} onSaveSettings={saveSettings} />}
           </div>
         </div>
