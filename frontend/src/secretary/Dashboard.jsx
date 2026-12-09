@@ -18,6 +18,7 @@ import {
 import {
   cloudEnabled,
   fetchCloudWorkspace,
+  fetchOrderStepAssignmentHistory,
   fetchSecretaryOrderProgress,
   fetchSecretaryOrderStepStates,
   saveCloudWorkspace,
@@ -42,7 +43,7 @@ const NAV_ITEMS = [
   ['Reports', <svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></svg>],
 ]
 const SECRETARY_PAGES = [...NAV_ITEMS.map(([label]) => label).filter((label) => label !== 'Create Order'), 'Settings']
-const PIPELINE = ['New', 'Confirmed', 'In Progress', 'Quality Check', 'Ready for Delivery', 'Completed']
+const PIPELINE = ['New', 'Pending', 'Confirmed', 'In Progress', 'Quality Check', 'Ready for Delivery', 'Completed']
 const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'GCash', 'Card', 'Cheque']
 const UNIT_OPTIONS = ['GAL', 'GALS', 'LM', 'LOT', 'LOTS', 'PAIR', 'PAIRS', 'PANEL', 'PANELS', 'PC', 'PCS', 'SET', 'SETS', 'SQM']
 const ASSIGNMENT_DEPARTMENTS = ['LAMINATION', 'CNC', 'MILLING', 'ASSEMBLY', 'FINISHING', 'UPHOLSTERY', 'METALWORK', 'GLASSWORK', 'STONEWORK']
@@ -355,11 +356,30 @@ function DepartmentProofModal({ department, images, onClose }) {
   return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="proof-modal-title"><header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header>{images.length ? <div className="proof-image-grid">{images.map((image, index) => <img key={`${department}-${index}`} src={image} alt={`${department} completion proof ${index + 1}`} />)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}</section></div>
 }
 
-function DepartmentProgressView({ form, orderId, onViewImages }) {
+function DepartmentReviewProofModal({ department, images, note = '', review, onClose }) {
+  return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="review-proof-modal-title">
+      <header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="review-proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header>
+      {images.length ? <div className="proof-image-grid">{images.map((image, index) => <img key={`${department}-${index}`} src={image} alt={`${department} completion proof ${index + 1}`} />)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}
+      {note && <section className="proof-staff-note"><h3>Staff note</h3><p>{note}</p></section>}
+      {review && <section className="proof-review"><h3>Quality review</h3>{review.error && <p className="proof-review-error" role="alert">{review.error}</p>}{review.isRejecting ? <><label><span>Rejection reason</span><textarea rows="3" maxLength="2000" value={review.reason} onChange={(event) => review.onReasonChange(event.target.value)} /></label><div className="proof-review-actions"><button type="button" disabled={review.isSaving} onClick={review.onConfirmReject}>{review.isSaving ? 'Saving…' : 'Confirm rejection'}</button><button type="button" disabled={review.isSaving} onClick={review.onCancelReject}>Cancel</button></div></> : <div className="proof-review-actions"><button type="button" disabled={review.isSaving} onClick={review.onApprove}>{review.isSaving ? 'Saving…' : 'Approve work'}</button><button type="button" disabled={review.isSaving} onClick={review.onReject}>Reject for redo</button></div>}</section>}
+    </section>
+  </div>
+}
+
+function DepartmentProgressView({ form, orderId, role }) {
   const [steps, setSteps] = useState([])
+  const [assignmentHistory, setAssignmentHistory] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [historyError, setHistoryError] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [reviewError, setReviewError] = useState('')
+  const [reviewingStepId, setReviewingStepId] = useState('')
+  const [rejectionStepId, setRejectionStepId] = useState('')
+  const [rejectionReason, setRejectionReason] = useState('')
+  const [proofStep, setProofStep] = useState(null)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), MINUTE_MS)
@@ -373,7 +393,9 @@ function DepartmentProgressView({ form, orderId, onViewImages }) {
     }
 
     setSteps([])
+    setAssignmentHistory([])
     setError('')
+    setHistoryError('')
     setLoading(true)
     let active = true
     let loadedOnce = false
@@ -388,6 +410,17 @@ function DepartmentProgressView({ form, orderId, onViewImages }) {
         if (!active || currentRequestId !== requestId) return
         setSteps(progress)
         setError('')
+        if (role === 'admin') {
+          try {
+            setAssignmentHistory(await fetchOrderStepAssignmentHistory(orderId))
+            setHistoryError('')
+          } catch (historyLoadError) {
+            if (!active || currentRequestId !== requestId) return
+            setHistoryError(historyLoadError instanceof Error ? historyLoadError.message : 'Unable to load assignment history.')
+          }
+        } else {
+          setAssignmentHistory([])
+        }
       } catch (loadError) {
         if (!active || currentRequestId !== requestId) return
         setError(loadError instanceof Error ? loadError.message : 'Unable to load Staff progress.')
@@ -413,22 +446,60 @@ function DepartmentProgressView({ form, orderId, onViewImages }) {
       active = false
       unsubscribe()
     }
-  }, [orderId])
+  }, [orderId, refreshKey, role])
+
+  async function reviewStep(step, outcome) {
+    if (!supabase) {
+      setReviewError('Supabase is not configured.')
+      return false
+    }
+    if (outcome === 'rejected' && !rejectionReason.trim()) {
+      setReviewError('Enter a reason before rejecting this work.')
+      return false
+    }
+    setReviewingStepId(step.id)
+    setReviewError('')
+    try {
+      const { error: rpcError } = await supabase.rpc(
+        outcome === 'approved' ? 'approve_order_step' : 'reject_order_step',
+        outcome === 'approved'
+          ? { p_step_id: step.id }
+          : { p_step_id: step.id, p_reason: rejectionReason.trim() },
+      )
+      if (rpcError) throw rpcError
+      setRejectionStepId('')
+      setRejectionReason('')
+      setRefreshKey((current) => current + 1)
+      return true
+    } catch (saveError) {
+      setReviewError(saveError instanceof Error ? saveError.message : 'Unable to save quality review.')
+      return false
+    } finally {
+      setReviewingStepId('')
+    }
+  }
 
   const stepByDepartment = new Map(steps.map((step) => [step.department.trim().toLowerCase(), step]))
+  const routeDepartments = (form.assignedDepartments || []).length
+    ? form.assignedDepartments
+    : steps.map((step) => step.department)
+  if (!orderId) return null
   return <section className="department-progress-view">
     <div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div>
     {loading && <p role="status">Loading the latest Staff updates…</p>}
     {error && <p role="alert">Could not load Staff updates: {error}</p>}
-    <div className="department-progress-list">{(form.assignedDepartments || []).map((department) => {
+    {!loading && !routeDepartments.length && <p className="muted">No department route assigned to this Job Order yet.</p>}
+    {routeDepartments.length > 0 && <div className="department-progress-list">{routeDepartments.map((department, index) => {
       const step = stepByDepartment.get(department.trim().toLowerCase())
       const legacyCompleted = (form.completedDepartments || []).includes(department)
-      const completed = step ? step.status === 'Completed' : legacyCompleted
+      const completed = step ? step.status === 'Completed' && Boolean(step.approved_at) : legacyCompleted
+      const awaitingReview = step?.status === 'Completed' && !step.approved_at
       const isCurrent = step
         ? ['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
         : form.currentDepartment === department
       const statusLabel = step
-        ? ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Completed', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
+        ? step.status === 'Completed' && !step.approved_at ? 'Waiting for quality review'
+          : ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Approved', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
         : completed ? 'Completed' : isCurrent ? 'Waiting to start' : 'Upcoming step'
       const images = step
         ? step.proofs.map((proof) => proof.signedUrl)
@@ -455,20 +526,69 @@ function DepartmentProgressView({ form, orderId, onViewImages }) {
         detail = assignee ? `${assignee} · assigned, not started` : 'Waiting for staff to start'
       }
 
-      return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
-        <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span>
+      return <article className={`department-progress-card ${completed ? 'is-completed' : awaitingReview ? 'is-review' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
+        <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span>
         <div>
           <strong>{department}</strong>
           <div className="department-progress-meta">
             <small>{statusLabel}</small>
-            {images.length > 0 && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); onViewImages(department, images) }}>View photos ({images.length})</a>}
+            {images.length > 0 && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); setProofStep({ department, images, step }) }}>View photos ({images.length})</a>}
           </div>
           {detail && <small className="department-progress-timing">{detail}</small>}
           {step?.reject_reason && <small className="department-progress-redo">Redo reason: {step.reject_reason}</small>}
           {step?.note && <small className="department-progress-note">{step.note}</small>}
+          {['admin', 'secretary'].includes(role) && step?.status === 'Completed' && !step.approved_at && (
+            <div className="quality-review-actions">
+              {rejectionStepId === step.id ? <>
+                <label><span>Rejection reason</span><textarea rows="2" maxLength="2000" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></label>
+                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => void reviewStep(step, 'rejected')}>{reviewingStepId === step.id ? 'Saving…' : 'Confirm rejection'}</button>
+                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => { setRejectionStepId(''); setRejectionReason(''); setReviewError('') }}>Cancel</button>
+              </> : <>
+                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => void reviewStep(step, 'approved')}>{reviewingStepId === step.id ? 'Saving…' : 'Approve work'}</button>
+                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => { setRejectionStepId(step.id); setReviewError('') }}>Reject for redo</button>
+              </>}
+            </div>
+          )}
         </div>
       </article>
-    })}</div>
+    })}</div>}
+    {proofStep && <DepartmentReviewProofModal
+      department={proofStep.department}
+      images={proofStep.images}
+      note={proofStep.step?.note}
+      onClose={() => { setProofStep(null); setRejectionStepId(''); setRejectionReason(''); setReviewError('') }}
+      review={['admin', 'secretary'].includes(role) && proofStep.step?.status === 'Completed' && !proofStep.step.approved_at ? {
+        error: reviewError,
+        isRejecting: rejectionStepId === proofStep.step.id,
+        reason: rejectionReason,
+        isSaving: reviewingStepId === proofStep.step.id,
+        onReasonChange: setRejectionReason,
+        onApprove: async () => { if (await reviewStep(proofStep.step, 'approved')) setProofStep(null) },
+        onReject: () => { setRejectionStepId(proofStep.step.id); setReviewError('') },
+        onConfirmReject: async () => { if (await reviewStep(proofStep.step, 'rejected')) setProofStep(null) },
+        onCancelReject: () => { setRejectionStepId(''); setRejectionReason(''); setReviewError('') },
+      } : null}
+    />}
+    {role === 'admin' && <section className="department-progress-history">
+      <header><h3>Assignment history</h3><p>Append-only history for recorded assignment changes.</p></header>
+      {historyError && <p className="department-progress-history-error" role="alert">{historyError}</p>}
+      {!historyError && loading && <p role="status">Loading assignment history…</p>}
+      {!historyError && !loading && assignmentHistory.length > 0
+        ? <div className="table-scroll"><table className="data-table">
+          <thead><tr><th>Step</th><th>Department</th><th>Previous staff</th><th>New staff</th><th>Status</th><th>Reason</th><th>Changed at</th><th>Administrator</th></tr></thead>
+          <tbody>{assignmentHistory.map((entry) => <tr key={entry.id}>
+            <td>{entry.order_number || orderId}</td>
+            <td>{entry.department_name}</td>
+            <td>{entry.previous_staff_name || 'Unassigned'}</td>
+            <td>{entry.new_staff_name || 'Unassigned'}</td>
+            <td>{entry.previous_status || '—'} → {entry.current_status || '—'}</td>
+            <td>{entry.reason}</td>
+            <td>{new Date(entry.changed_at).toLocaleString()}</td>
+            <td>{entry.changed_by_name}</td>
+          </tr>)}</tbody>
+        </table></div>
+        : !historyError && !loading && <p className="muted">No assignment history has been recorded for this Job Order yet. Legacy assignments cannot be reconstructed if they were not logged.</p>}
+    </section>}
   </section>
 }
 
@@ -1070,9 +1190,9 @@ function CustomerOrderViewModal({ order, customer, onClose }) {
   return <div className="modal-backdrop customer-order-view-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="order-modal customer-order-view-modal" role="dialog" aria-modal="true" aria-labelledby="customer-order-view-title"><header className="modal-header"><div><p className="eyebrow">JOB ORDER DETAILS</p><h2 id="customer-order-view-title">{order.number || 'Job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order details" onClick={onClose}>×</button></header><div className="customer-order-view-content"><section className="view-order-section"><h3>Customer & job</h3><div className="view-order-grid"><div><span>Customer name</span><strong>{order.customerName || customer.name || '—'}</strong></div><div><span>Job / service</span><strong>{order.service || '—'}</strong></div><div><span>Phone</span><strong>{order.customerPhone || customer.phone || '—'}</strong></div><div><span>Email</span><strong>{order.customerEmail || customer.email || '—'}</strong></div><div className="view-order-full"><span>Address</span><strong>{order.customerAddress || customer.address || '—'}</strong></div><div className="view-order-full"><span>Description / notes</span><strong>{order.description || 'No description provided.'}</strong></div></div></section><section className="view-order-section"><h3>Items</h3><div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const unitPrice = Number(item.unitPrice ?? item.price ?? order.price ?? 0); return <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(unitPrice)}</td><td>{formatMoney((Number(item.quantity) || 0) * unitPrice)}</td></tr> })}</tbody></table></div></section><section className="view-order-section"><h3>Schedule & payment</h3><div className="view-order-grid"><div><span>Due date</span><strong>{order.dueDate ? formatDate(order.dueDate) : '—'}</strong></div><div><span>Due time</span><strong>{order.dueTime || '—'}</strong></div><div><span>Priority</span><strong>{order.priority || 'Normal'}</strong></div><div><span>Status</span><strong>{order.status || '—'}</strong></div><div><span>Order total</span><strong>{formatMoney(Number(order.total || 0))}</strong></div><div><span>Payment status</span><strong>{order.paymentStatus || 'Unpaid'}</strong></div></div></section>{(material.description || material.documents?.length) && <section className="view-order-section"><h3>Material POV</h3>{material.description && <p className="view-order-description">{material.description}</p>}{material.documents?.length ? <div className="view-document-list">{material.documents.map((document) => <span key={document}>{document}</span>)}</div> : null}</section>}</div><footer className="modal-actions"><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></footer></section></div>
 }
 
-export function StaffPage({ workspace, onOpenOrder }) {
+export function StaffPage({ workspace }) {
   const [selectedStaffId, setSelectedStaffId] = useState('')
-  const [staffDirectory, setStaffDirectory] = useState({ staff: [], departments: [], attention: [] })
+  const [staffDirectory, setStaffDirectory] = useState({ staff: [], departments: [] })
   const [staffDirectoryError, setStaffDirectoryError] = useState('')
   const [staffDirectoryLoading, setStaffDirectoryLoading] = useState(true)
   const [now, setNow] = useState(() => Date.now())
@@ -1129,15 +1249,9 @@ export function StaffPage({ workspace, onOpenOrder }) {
       role: 'Production staff',
       color: ['#e4f5eb', '#e7f0ff', '#fff0de'][index % 3],
       departments: person.departmentIds.map((departmentId) => departmentById.get(departmentId)).filter(Boolean),
-      workload: person.workload || { inProgress: 0, waiting: 0, completedToday: 0, needsRedo: 0 },
+      workload: person.workload || { inProgress: 0, waiting: 0, completedToday: 0, needsRedo: 0, openDepartmentJobs: 0 },
       lastActivity: person.lastActivity || '',
     })), [departmentById, staffDirectory.staff])
-  const attentionItems = useMemo(() => {
-    const orderById = new Map(workspace.orders.map((order) => [order.id, order]))
-    return staffDirectory.attention
-      .map((item) => ({ ...item, order: orderById.get(item.order_id) || null }))
-      .filter((item) => item.order)
-  }, [staffDirectory.attention, workspace.orders])
   const selectedStaff = activeStaff.find((person) => person.id === selectedStaffId)
 
   if (selectedStaff) {
@@ -1147,7 +1261,6 @@ export function StaffPage({ workspace, onOpenOrder }) {
       departments={selectedStaff.departments}
       orders={workspace.orders.filter((order) => !order.isDraft)}
       workspace={workspace}
-      onOpenOrder={onOpenOrder}
       onBack={() => setSelectedStaffId('')}
     />
   }
@@ -1156,29 +1269,6 @@ export function StaffPage({ workspace, onOpenOrder }) {
     <PageHeader eyebrow="TEAM" title="Staff & assignments" subtitle="Live workload and production steps by team member." action={<span className="count-chip">{activeStaff.length} active staff</span>} />
     {staffDirectoryError && <div className="staff-action-message is-error" role="alert">Unable to load staff assignments: {staffDirectoryError}</div>}
     {staffDirectoryLoading ? <div className="surface-card staff-state-card">Loading staff assignments…</div> : <>
-      {attentionItems.length > 0 && <section className="surface-card staff-attention-card" aria-labelledby="staff-attention-title">
-        <div className="section-heading">
-          <div><p className="eyebrow">PRODUCTION</p><h2 id="staff-attention-title">Needs attention</h2><p className="muted">Steps that are waiting, running long, or sent back for redo.</p></div>
-          <span className="count-chip">{attentionItems.length}</span>
-        </div>
-        <div className="staff-attention-list">{attentionItems.map((item) => {
-          const isRedo = item.severity === 'redo'
-          const label = isRedo
-            ? `${item.department || 'Production'} needs redo`
-            : item.severity === 'slow'
-              ? `${item.department || 'Production'} is running long`
-              : `${item.department || 'Production'} is waiting for staff`
-          return <button className={`staff-attention-item severity-${item.severity}`} key={item.id} type="button" onClick={() => onOpenOrder(item.order)}>
-            <span className="staff-attention-mark" aria-hidden="true">{isRedo ? '↺' : '!'}</span>
-            <span className="staff-attention-copy">
-              <strong>{label}</strong>
-              <small>{item.order.number} · {item.order.customerName || 'Customer not set'}{item.assignedStaffName ? ` · ${item.assignedStaffName}` : ''}</small>
-              {isRedo && item.reject_reason && <small className="staff-attention-reason">Reason: {item.reject_reason}</small>}
-            </span>
-            <span className="staff-attention-age">{isRedo ? 'Redo' : formatDuration(item.ageMs)}</span>
-          </button>
-        })}</div>
-      </section>}
       <div className="staff-grid">{activeStaff.map((person) => {
         const departments = person.departments
         const workload = person.workload
@@ -1193,7 +1283,7 @@ export function StaffPage({ workspace, onOpenOrder }) {
             <span><b>{workload.completedToday}</b><small>Done today</small></span>
             <span className={workload.needsRedo ? 'is-alert' : ''}><b>{workload.needsRedo}</b><small>Redo</small></span>
           </div>
-          <p className="staff-card-activity">{workload.inProgress + workload.needsRedo} assigned · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
+          <p className="staff-card-activity">{workload.openDepartmentJobs} open department {workload.openDepartmentJobs === 1 ? 'job' : 'jobs'} · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
           <button className="button button-small staff-card-open" type="button" onClick={() => setSelectedStaffId(person.id)}>View staff details</button>
         </section>
       })}</div>
@@ -1201,7 +1291,7 @@ export function StaffPage({ workspace, onOpenOrder }) {
   </div>
 }
 
-function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, onBack }) {
+function StaffDetailPage({ staff, departments, orders, workspace, onBack }) {
   const idPrefix = useId()
   const [activeTab, setActiveTab] = useState('info')
   const [viewOrder, setViewOrder] = useState(null)
@@ -1263,7 +1353,8 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
     const workflowOrderIds = new Set()
     for (const step of workflowSteps) {
       workflowOrderIds.add(step.order_id)
-      if (step.status !== 'Completed' && !currentDepartments.has(step.order_id)) {
+      if (['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
+        && !currentDepartments.has(step.order_id)) {
         currentDepartments.set(step.order_id, step.department.trim().toUpperCase())
       }
     }
@@ -1279,7 +1370,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
     !['Completed', 'Cancelled'].includes(order.status)
       && getCurrentDepartment(order) === department.trim().toUpperCase()
   ))
-  const openAssignments = orders.filter((order) => (
+  const openDepartmentOrders = orders.filter((order) => (
     departments.some((department) => getCurrentDepartment(order) === department.trim().toUpperCase())
       && !['Completed', 'Cancelled'].includes(order.status)
   ))
@@ -1300,16 +1391,16 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
         <div><dt>Name</dt><dd>{staff.name || '—'}</dd></div>
         <div><dt>Role</dt><dd>{staff.role || '—'}</dd></div>
         <div><dt>Departments</dt><dd>{departments.join(', ')}</dd></div>
-        <div><dt>Open assignments</dt><dd>{openAssignments.length}</dd></div>
+        <div><dt>Open department jobs</dt><dd>{openDepartmentOrders.length}</dd></div>
       </dl>
     </section>
     {departments.map((department) => {
-      const assigned = departmentOrders(department)
+      const openOrders = departmentOrders(department)
       const panelId = `${idPrefix}-${department.toLowerCase()}-panel`
       const tabId = `${idPrefix}-${department.toLowerCase()}-tab`
       return <section className="surface-card customer-orders-panel" id={panelId} role="tabpanel" aria-labelledby={tabId} hidden={activeTab !== department} key={department}>
-        <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENT</p><h2>{department}</h2></div><span>{assigned.length} assigned {assigned.length === 1 ? 'order' : 'orders'}</span></header>
-        {assigned.length ? <div className="customer-order-list">{assigned.map((order) => {
+        <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENT</p><h2>{department}</h2></div><span>{openOrders.length} open {openOrders.length === 1 ? 'order' : 'orders'}</span></header>
+        {openOrders.length ? <div className="customer-order-list">{openOrders.map((order) => {
           return <article className="customer-order-row" key={order.id}>
           <div className="customer-order-summary">
             <div className="customer-order-identity"><strong className="customer-order-number">{order.number || '—'}</strong><span>{order.createdAt ? formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
@@ -1317,7 +1408,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, onOpenOrder, o
             <strong className="customer-order-total">{formatMoney(Number(order.total || 0))}</strong>
             <button className="button button-small" type="button" onClick={() => setViewOrder(order)}>View order</button>
           </div>
-        </article>})}</div> : <EmptyState title={`No ${department.toLowerCase()} orders`} message="Orders assigned to this department will appear here." />}
+        </article>})}</div> : <EmptyState title={`No ${department.toLowerCase()} orders`} message="Open orders routed through this department will appear here." />}
       </section>
     })}
   </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role="secretary" readOnly onClose={() => setViewOrder(null)} onSave={() => {}} onAddCustomer={() => {}} />}</>
@@ -1334,7 +1425,7 @@ function GenericPage({ page, workspace, onOpenOrder, onEditOrder, role, onSaveSe
     return <div className="content-page secretary-schedule-page"><PageHeader eyebrow="PLANNING" title="Schedule & deadlines" subtitle="Upcoming deliveries and due dates at a glance." /><div className="customer-filter-bar schedule-status-bar" role="tablist" aria-label="Schedule status filters">{statusTotals.map(([status, total]) => <button key={status} className={scheduleStatus === status ? 'is-active' : ''} role="tab" aria-selected={scheduleStatus === status} onClick={() => setScheduleStatus(status)}>{status}<b>{total}</b></button>)}</div><div className="surface-card schedule-page-list"><div className="schedule-list-header" aria-hidden="true"><span>Due date</span><span>Order details</span><span>Status</span><span>Action</span></div>{future.map((order) => <div className="schedule-row" key={order.id}><div className="schedule-day"><b>{new Date(`${order.dueDate}T00:00:00`).getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${order.dueDate}T00:00:00`))}</small></div><div className="schedule-info"><strong>{order.service}</strong><small>{order.number} · {order.customerName} · {order.dueTime || '16:00'}</small></div><StatusBadge order={order} /><button className="button button-small" onClick={() => onOpenOrder(order)}>Details</button></div>)}{!future.length && <EmptyState title={`No ${scheduleStatus.toLowerCase()} orders`} message="Try another schedule status." />}</div></div>
   }
 
-  if (page === 'Staff / Assignments') return <StaffPage workspace={workspace} onOpenOrder={onOpenOrder} />
+  if (page === 'Staff / Assignments') return <StaffPage workspace={workspace} />
 
   if (page === 'Payments / Invoices') {
     const paymentOrders = workspace.orders.filter((order) => order.total > 0).sort((a, b) => (b.total - b.deposit) - (a.total - a.deposit))
@@ -1596,7 +1687,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
     if (Number(form.discount) < 0) nextErrors.price = 'Amounts cannot be negative.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
-    const status = isDraft ? 'New' : form.status === 'New' ? 'Confirmed' : form.status
+    const status = isDraft ? 'New' : form.status === 'New' ? 'Pending' : form.status
     const currentStatus = isEditing ? order.status : ''
     const history = [...(form.history || [])]
     if (!isEditing) history.push({ status, user: 'Secretary', date: todayISO(), note: isDraft ? 'Saved as draft' : 'Order created' })
@@ -1662,6 +1753,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
       <section className={`order-modal ${readOnly ? 'read-only-order-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
         <header className="modal-header"><div><p className="eyebrow">{readOnly ? 'JOB ORDER DETAILS' : isEditing ? 'UPDATE WORK ORDER' : 'NEW WORK ORDER'}</p><h2 id="order-modal-title">{readOnly ? order.number : isEditing ? `Edit ${order.number}` : 'Create job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order" onClick={requestClose}>×</button></header>
         <form className={`order-form ${modalStep === 2 ? 'material-step' : ''}`} onSubmit={(event) => submit(event, false)}>
+          {order?.id && <div className="form-section department-progress-section"><DepartmentProgressView form={form} orderId={order.id} onViewImages={viewProofImages} role={role} /></div>}
           <fieldset className="order-form-fields" disabled={readOnly}>
           <div className="form-section"><h3>Customer & job</h3>
             <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', normalizePhoneInput(event.target.value))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
@@ -1670,15 +1762,14 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
               const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
               return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice ?? 0} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} /></td><td className="job-item-amount"><span>{formatMoney(amount)}</span><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
             })}</tbody></table></div>
-            {order?.id && <DepartmentProgressView form={form} orderId={order.id} onViewImages={viewProofImages} />}
             <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
           </div>
-          <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label><label className="field"><span className="field-label">Due time</span><input type="time" value={form.dueTime || '16:00'} onChange={(event) => setField('dueTime', event.target.value)} /></label>{isEditing && <label className="field"><span className="field-label">Status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{readOnly && <DepartmentProgressView form={form} onViewImages={setProofDepartment} />}{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
+          <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label><label className="field"><span className="field-label">Due time</span><input type="time" value={form.dueTime || '16:00'} onChange={(event) => setField('dueTime', event.target.value)} /></label>{isEditing && <label className="field"><span className="field-label">Status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
           <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setAmountField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
           <section className="form-section material-pov-section"><div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Record the material and document details for production.</p></div><span className="count-chip">{form.number || 'New order'}</span></div><div className="material-pov-grid"><div className="material-linked-items"><span className="field-label">Job order items <small>From Job Order</small></span><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0); return <tr key={index}><td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td><td>{formatMoney(Number(item.unitPrice) || 0)}</td><td>{formatMoney(amount)}</td></tr> })}</tbody></table></div></div><label className="field field-full"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label><label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label></div><div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div><div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div></section>
           <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
           <div className="material-step-summary"><div className="total-summary"><span>Order total <strong>{formatMoney(total)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
-          </fieldset>{readOnly && modalStep === 1 && <section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : ''}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
+          </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
       {closeConfirmationOpen && <div className="order-close-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="close-order-title" aria-describedby="close-order-description"><div className="order-close-confirmation-card"><h3 id="close-order-title">Close this job order?</h3><p id="close-order-description">Any unsaved changes will be lost.</p><div className="order-close-confirmation-actions"><button className="button button-quiet" type="button" onClick={() => setCloseConfirmationOpen(false)}>No, keep editing</button><button className="button button-danger" type="button" onClick={onClose}>Yes, close</button></div></div></div>}
@@ -1769,6 +1860,7 @@ export default function Dashboard() {
   const [role, setRole] = useState(() => cloudEnabled() ? '' : (sessionStorage.getItem('rgSimbulanUserRole') || 'secretary'))
   const [authReady, setAuthReady] = useState(!cloudEnabled())
   const [displayName, setDisplayName] = useState('Account')
+  const [accountId, setAccountId] = useState('')
   const drawerOrder = workspace.orders.find((order) => order.id === drawerOrderId)
   const reminderDate = dateAfterDays(workspace.settings?.reminderDays ?? 2)
   const notificationOrders = workspace.orders.filter((order) => isOverdue(order) || (order.dueDate <= reminderDate && order.status !== 'Completed' && order.status !== 'Cancelled') || (order.status !== 'Completed' && !order.assignedTo))
@@ -1829,6 +1921,7 @@ export default function Dashboard() {
       sessionStorage.setItem(SESSION_KEY, 'active')
       sessionStorage.setItem('rgSimbulanUserRole', verifiedRole)
       setDisplayName(user.user_metadata?.display_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Account')
+      setAccountId(user.id)
       setRole(verifiedRole)
       setAuthReady(true)
     }
@@ -1954,7 +2047,7 @@ export default function Dashboard() {
     const isMovingToNextDepartment = Boolean(nextDepartment)
     const matchingCustomer = workspace.customers.find((customer) => customer.id === order.customerId || customerLookupKey(customer) === customerLookupKey({ name: order.customerName, email: order.customerEmail }))
     const customerId = order.customerId || matchingCustomer?.id || `cust-${Date.now()}`
-    const savedOrder = { ...order, customerId, currentDepartment: isMovingToNextDepartment ? nextDepartment : initialDepartment, status: isMovingToNextDepartment ? 'New' : order.status, completedAt: isMovingToNextDepartment ? '' : order.completedAt, completedDepartments: order.status === 'Completed' ? [...new Set([...(order.completedDepartments || []), initialDepartment])] : (order.completedDepartments || []) }
+    const savedOrder = { ...order, customerId, assignedSecretaryId: order.assignedSecretaryId || (role === 'secretary' ? accountId : ''), currentDepartment: isMovingToNextDepartment ? nextDepartment : initialDepartment, status: isMovingToNextDepartment ? 'Pending' : order.status, completedAt: isMovingToNextDepartment ? '' : order.completedAt, completedDepartments: order.status === 'Completed' ? [...new Set([...(order.completedDepartments || []), initialDepartment])] : (order.completedDepartments || []) }
     setWorkspace((current) => reconcileCustomersWithOrders({ ...current, orders: exists ? current.orders.map((entry) => entry.id === order.id ? savedOrder : entry) : [savedOrder, ...current.orders] }))
     addActivity(`${order.number} ${isMovingToNextDepartment ? `completed ${initialDepartment} and moved to ${nextDepartment}` : exists ? 'updated' : order.isDraft ? 'saved as draft' : `created and routed to ${initialDepartment || 'an unassigned department'}`} by ${displayName}`)
     setModalOrder(undefined)
@@ -1985,7 +2078,7 @@ export default function Dashboard() {
     const route = Array.isArray(order.assignedDepartments) ? order.assignedDepartments : []
     const nextDepartment = status === 'Completed' ? route[route.indexOf(order.currentDepartment) + 1] : ''
     const isMovingToNextDepartment = Boolean(nextDepartment)
-    const nextStatus = isMovingToNextDepartment ? 'New' : status
+    const nextStatus = isMovingToNextDepartment ? 'Pending' : status
     const updated = { ...order, status: nextStatus, currentDepartment: isMovingToNextDepartment ? nextDepartment : order.currentDepartment, isDraft: false, completedAt: status === 'Completed' && !isMovingToNextDepartment ? todayISO() : '', completedDepartments: status === 'Completed' ? [...new Set([...(order.completedDepartments || []), order.currentDepartment])] : (order.completedDepartments || []), history: [...(order.history || []), { status: nextStatus, user: displayName, date: todayISO(), note: isMovingToNextDepartment ? `${order.currentDepartment} completed; routed to ${nextDepartment}` : 'Status changed' }] }
     setWorkspace((current) => ({ ...current, orders: current.orders.map((entry) => entry.id === id ? updated : entry) }))
     addActivity(`${order.number} ${isMovingToNextDepartment ? `moved from ${order.currentDepartment} to ${nextDepartment}` : `marked ${status}`} by ${displayName}`)

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ORDER_STATUSES, formatDate, formatMoney } from '../secretary/data'
+import AccountabilityReports from './OperationalAccountabilityReports'
 
 const PAYMENT_STATUSES = ['Unpaid', 'Partial', 'Paid']
 const ORDER_COLUMNS = [
@@ -110,8 +111,9 @@ function displayDate(value) {
   return formatDate(String(value).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export default function AdminReports({ accounts, workspace }) {
+export default function AdminReports({ accounts, workspace, onViewOrder }) {
   const [kind, setKind] = useState('orders')
+  const [reportView, setReportView] = useState('custom')
   const [config, setConfig] = useState(() => defaultConfig())
   const [generated, setGenerated] = useState(null)
   const [generationError, setGenerationError] = useState('')
@@ -304,8 +306,21 @@ export default function AdminReports({ accounts, workspace }) {
     ['This Month', dateRangeFor('month')],
   ]
 
+  const reportModeSwitch = <nav className="report-mode-switch" aria-label="Report type">
+    <button className={reportView === 'custom' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'custom'} onClick={() => setReportView('custom')}>Custom workspace reports</button>
+    <button className={reportView === 'accountability' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'accountability'} onClick={() => setReportView('accountability')}>Operational accountability</button>
+  </nav>
+
+  if (reportView === 'accountability') {
+    return <div className="content-page reports-page admin-reports-page">
+      {reportModeSwitch}
+      <AccountabilityReports accounts={accounts} workspace={workspace} onViewOrder={onViewOrder} />
+    </div>
+  }
+
   return (
     <div className="content-page reports-page admin-reports-page">
+      {reportModeSwitch}
       {kind === 'orders' && (
         <section className="report-presets" aria-labelledby="admin-report-presets-title">
           <div className="report-section-heading">

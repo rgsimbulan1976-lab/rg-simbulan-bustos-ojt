@@ -1,5 +1,6 @@
 :root {
   --status-new:#a56b0c;
+  --status-pending:#9d7019;
   --status-confirmed:#2563b5;
   --status-in-progress:#087e8b;
   --status-quality-check:#8652ba;
@@ -21,6 +22,7 @@
 }
 .dashboard-shell[data-theme="dark"] {
   --status-new:#e6b955;
+  --status-pending:#e4c67f;
   --status-confirmed:#75a9f0;
   --status-in-progress:#5bc7cd;
   --status-quality-check:#c49aee;
@@ -87,6 +89,7 @@
 .da-bar--current { fill:var(--green); stroke:var(--green); stroke-width:1; }
 .da-status { display:inline-flex; width:max-content; max-width:100%; align-items:center; color:var(--status-tone); background:color-mix(in srgb,var(--status-tone) 11%,var(--surface)); padding:5px 9px; border-radius:999px; font-size:var(--da-small); font-weight:700; }
 .da-status--new { --status-tone:var(--status-new); }
+.da-status--pending { --status-tone:var(--status-pending); }
 .da-status--confirmed { --status-tone:var(--status-confirmed); }
 .da-status--in-progress { --status-tone:var(--status-in-progress); }
 .da-status--quality-check { --status-tone:var(--status-quality-check); }

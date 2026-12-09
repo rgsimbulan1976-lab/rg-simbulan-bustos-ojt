@@ -7,6 +7,7 @@ import AdminReports from './AdminReports'
 import DashboardAnalytics, { Skeleton, StatusBadge } from '../shared/DashboardAnalytics'
 import DateRangePicker from '../shared/DateRangePicker'
 import OrderActionMenu from '../shared/OrderActionMenu'
+import DepartmentWorkloadDashboard from './DepartmentWorkloadDashboard'
 
 const EMPTY_WORKSPACE = { orders: [], customers: [], activity: [], settings: {} }
 function makeId() {
@@ -564,10 +565,10 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       completedDepartments: source.status === 'Completed'
         ? [...new Set([...(source.completedDepartments || []), initialDepartment].filter(Boolean))]
         : (source.completedDepartments || []),
-      status: nextDepartment ? 'New' : source.status,
+      status: nextDepartment ? 'Pending' : (!existing && !source.isDraft && source.status === 'New' ? 'Pending' : source.status),
       history: [
         ...(source.history || []),
-        { status: nextDepartment ? 'New' : source.status, user: 'Administrator', date: todayISO(), note: isCancelling ? `Order cancelled: ${source.cancelReason}` : nextDepartment ? `${initialDepartment} completed; routed to ${nextDepartment}` : 'Updated by Administrator' },
+        { status: nextDepartment ? 'Pending' : (!existing && !source.isDraft && source.status === 'New' ? 'Pending' : source.status), user: 'Administrator', date: todayISO(), note: isCancelling ? `Order cancelled: ${source.cancelReason}` : nextDepartment ? `${initialDepartment} completed; routed to ${nextDepartment}` : 'Updated by Administrator' },
       ],
     }
     const orders = existing
@@ -589,7 +590,9 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       ...workspace,
       orders: orders.map((entry) => entry.id === order.id ? order : entry),
       customers,
-      activity: [activityEntry(`Job order ${order.number} ${isCancelling ? 'cancelled' : existing ? 'updated' : 'created'} by Administrator`), ...workspace.activity],
+      activity: [activityEntry(existing && String(existing.dueDate || '') !== String(order.dueDate || '')
+        ? `Production schedule for Job Order ${order.number} changed by Administrator: due date ${existing.dueDate || 'not set'} to ${order.dueDate || 'not set'}`
+        : `Job order ${order.number} ${isCancelling ? 'cancelled' : existing ? 'updated' : 'created'} by Administrator`), ...workspace.activity],
     }
     await persist(next, isCancelling ? 'Order cancelled.' : existing ? 'Job order updated.' : 'Job order created.')
   }
@@ -601,6 +604,7 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
   const heading = page === 'Job Orders' ? ['Job orders', '']
     : page === 'Customers' ? ['Customers', 'View and manage customer records in the shared workspace.']
       : page === 'Reports' ? ['Generate reports', 'Choose records, date range, filters, and columns for your report.']
+        : page === 'Department Workload' ? ['Department workload', 'Live workload, overdue tasks, quality reviews, and schedule by department.']
         : page === 'Dashboard' ? ['Dashboard', 'System overview across user accounts and shared Job Order records.']
         : [page, 'Review administrative workspace information.']
 
@@ -665,7 +669,22 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       )}
 
       {page === 'Reports' && (
-        <AdminReports accounts={accounts} workspace={workspace} />
+        <AdminReports accounts={accounts} workspace={workspace} onViewOrder={setViewOrder} />
+      )}
+
+      {page === 'Department Workload' && (
+        <DepartmentWorkloadDashboard
+          onViewOrder={(order) => {
+            const workspaceOrder = workspace.orders.find((entry) => entry.id === order.id)
+            if (workspaceOrder) setViewOrder(workspaceOrder)
+            else onNotice('This Job Order is no longer available in the shared workspace. Refresh and try again.', 'error')
+          }}
+          onEditOrder={(order) => {
+            const workspaceOrder = workspace.orders.find((entry) => entry.id === order.id)
+            if (workspaceOrder) openOrder(workspaceOrder)
+            else onNotice('This Job Order is no longer available in the shared workspace. Refresh and try again.', 'error')
+          }}
+        />
       )}
 
       {recordModal === 'customer' && (

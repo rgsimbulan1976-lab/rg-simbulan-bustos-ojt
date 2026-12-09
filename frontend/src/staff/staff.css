@@ -1,6 +1,10 @@
 .staff-summary-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.staff-queue-summary-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .staff-summary-grid .metric-card {
@@ -101,6 +105,13 @@
 
 .staff-state-card .button {
   margin-top: 3px;
+}
+
+.staff-queue-empty {
+  justify-items: center;
+  min-height: 176px;
+  align-content: center;
+  text-align: center;
 }
 
 .staff-report-card { display: grid; gap: 16px; padding: 20px; }
@@ -254,6 +265,31 @@
 .staff-queue-search input {
   color: var(--text);
   font-size: 0.72rem;
+}
+
+.staff-queue-sort {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: .67rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.staff-queue-sort select {
+  min-width: 112px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 800;
 }
 
 .staff-queue-list {
@@ -764,6 +800,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .staff-queue-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .staff-schedule-columns {
     grid-template-columns: 72px minmax(0, 1fr) 120px auto;
   }
@@ -774,7 +814,14 @@
 }
 
 .staff-orders-page .filter-toolbar {
-  grid-template-columns: minmax(210px, 1.4fr) repeat(2, minmax(150px, 1fr));
+  grid-template-columns: minmax(210px, 320px) auto;
+  justify-content: start;
+  padding: 10px 12px;
+}
+
+.staff-orders-page .order-sort-panel {
+  grid-template-columns: repeat(2, minmax(135px, 1fr));
+  width: min(330px, calc(100vw - 32px));
 }
 
 .staff-order-table-scroll {
@@ -871,6 +918,11 @@
     width: 100%;
     min-width: 0;
     flex-basis: auto;
+  }
+
+  .staff-queue-sort {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .staff-orders-table {

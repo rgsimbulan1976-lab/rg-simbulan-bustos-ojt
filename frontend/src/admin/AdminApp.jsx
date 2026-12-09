@@ -11,7 +11,7 @@ import './admin.css'
 
 const SESSION_KEY = 'rgSimbulanSecretarySession'
 const ADMIN_PAGE_KEY = 'rgSimbulanAdminPage'
-const ADMIN_PAGES = ['Dashboard', 'User Management', 'Job Orders', 'Customers', 'Reports', 'Staff / Assignments', 'System Settings']
+const ADMIN_PAGES = ['Dashboard', 'User Management', 'Job Orders', 'Customers', 'Reports', 'Department Workload', 'Staff / Assignments', 'System Settings']
 
 function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -36,6 +36,7 @@ function UserActionIcon({ name }) {
     active: <><circle cx="12" cy="12" r="8.5" /><path d="m8 12 2.5 2.5L16.5 9" /></>,
     inactive: <><circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" /></>,
     reset: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.9-2L20 12M4 12l2.6 5a7 7 0 0 0 11.9-2" /></>,
+    delete: <><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 10v7M14 10v7" /></>,
   }
   return <svg className="admin-action-icon" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>
 }
@@ -97,6 +98,9 @@ export default function AdminApp() {
   const [savedSnapshot, setSavedSnapshot] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmAction, setConfirmAction] = useState(null)
+  const [handover, setHandover] = useState(null)
+  const [secretaryHandover, setSecretaryHandover] = useState(null)
+  const [reactivation, setReactivation] = useState(null)
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
   const [isResetPasswordVisible, setIsResetPasswordVisible] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -149,7 +153,7 @@ export default function AdminApp() {
     try {
       const [accountsResult, departmentsResult, assignmentsResult] = await Promise.all([
         supabase.from('app_accounts')
-          .select('user_id,email,display_name,role,is_active,created_at')
+          .select('user_id,email,display_name,role,is_active,account_status,failed_login_attempts,created_at')
           .order('display_name'),
         supabase.from('departments')
           .select('id,name,is_active')
@@ -172,6 +176,8 @@ export default function AdminApp() {
         displayName: account.display_name,
         role: account.role,
         isActive: account.is_active,
+        accountStatus: account.account_status || (account.is_active ? 'active' : 'inactive'),
+        failedLoginAttempts: account.failed_login_attempts || 0,
         createdAt: account.created_at,
         departments: account.role === 'staff' ? (departmentNamesByStaff.get(account.user_id) || []) : [],
       })))
@@ -228,8 +234,7 @@ export default function AdminApp() {
         || account.displayName?.toLowerCase().includes(normalizedSearch)
         || account.email?.toLowerCase().includes(normalizedSearch)
       const matchesRole = roleFilter === 'All' || account.role === role
-      const matchesStatus = statusFilter === 'All'
-        || (status === 'active' ? account.isActive : !account.isActive)
+      const matchesStatus = statusFilter === 'All' || account.accountStatus === status
       return matchesSearch && matchesRole && matchesStatus
     })
     return rows.sort((left, right) => (left.displayName || left.email).localeCompare(right.displayName || right.email))
@@ -239,7 +244,7 @@ export default function AdminApp() {
     total: manageableAccounts.length,
     activeStaff: manageableAccounts.filter((account) => account.role === 'staff' && account.isActive).length,
     activeSecretaries: manageableAccounts.filter((account) => account.role === 'secretary' && account.isActive).length,
-    inactive: manageableAccounts.filter((account) => !account.isActive).length,
+    inactive: manageableAccounts.filter((account) => account.accountStatus !== 'active').length,
   }), [manageableAccounts])
 
   const notificationOrders = useMemo(() => {
@@ -283,11 +288,9 @@ export default function AdminApp() {
       password: '',
       role: account.role === 'staff' ? 'Staff' : account.role === 'secretary' ? 'Secretary' : 'Admin',
       isActive: account.isActive,
-      departmentIds: account.isActive
-        ? departments
-          .filter((department) => account.departments.includes(department.name))
-          .map((department) => department.id)
-        : [],
+      departmentIds: departments
+        .filter((department) => account.departments.includes(department.name))
+        .map((department) => department.id),
     }
     setForm(next)
     setSavedSnapshot(JSON.stringify(next))
@@ -304,6 +307,122 @@ export default function AdminApp() {
     }))
   }
 
+  async function openReactivation(account) {
+    setSaving(true)
+    try {
+      const result = await invoke('preview_reactivate_staff', { userId: account.id })
+      setReactivation({
+        account,
+        preview: result.preview,
+        departmentIds: result.preview.previousDepartmentIds || [],
+      })
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to prepare staff reactivation.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function completeReactivation() {
+    if (!reactivation?.departmentIds.length) {
+      setNoticeType('error')
+      setNotice('Select at least one available department before reactivation.')
+      return
+    }
+    setSaving(true)
+    try {
+      await invoke('reactivate_staff', {
+        userId: reactivation.account.id,
+        departmentIds: reactivation.departmentIds,
+      })
+      setNoticeType('success')
+      setNotice('Staff account reactivated. Existing Job Order assignments were preserved.')
+      setReactivation(null)
+      await refresh()
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to reactivate the staff account.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function openHandover(account) {
+    setSaving(true)
+    try {
+      const result = await invoke('preview_staff_handover', { staffId: account.id })
+      setHandover({
+        account,
+        preview: result.preview,
+        replacementStaffId: '',
+        confirming: false,
+      })
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to prepare the staff handover.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function completeHandover() {
+    if (!handover?.replacementStaffId) {
+      setNoticeType('error')
+      setNotice('Choose a replacement staff member before continuing.')
+      return
+    }
+    setSaving(true)
+    try {
+      const result = await invoke('handover_staff', {
+        previousStaffId: handover.account.id,
+        replacementStaffId: handover.replacementStaffId,
+      })
+      setNoticeType('success')
+      setNotice(`Handover complete: ${result.handover?.transferred_count || 0} job order${result.handover?.transferred_count === 1 ? '' : 's'} transferred.`)
+      setHandover(null)
+      await refresh()
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to complete the staff handover.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function openSecretaryHandover(account) {
+    setSaving(true)
+    try {
+      const result = await invoke('preview_secretary_handover', { secretaryId: account.id })
+      setSecretaryHandover({ account, preview: result.preview, replacementSecretaryId: '', confirming: false })
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to prepare the secretary handover.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function completeSecretaryHandover() {
+    if (!secretaryHandover?.replacementSecretaryId) return
+    setSaving(true)
+    try {
+      const result = await invoke('handover_secretary', {
+        previousSecretaryId: secretaryHandover.account.id,
+        replacementSecretaryId: secretaryHandover.replacementSecretaryId,
+      })
+      setNoticeType('success')
+      setNotice(`Secretary handover completed: ${result.handover?.transferred_count || 0} Job Order${result.handover?.transferred_count === 1 ? '' : 's'} transferred.`)
+      setSecretaryHandover(null)
+      await refresh()
+    } catch (error) {
+      setNoticeType('error')
+      setNotice(error instanceof Error ? error.message : 'Unable to complete the secretary handover.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function requestClose() {
     if (modal === 'edit') {
       setModal(null)
@@ -317,6 +436,16 @@ export default function AdminApp() {
   async function submitAccount(event) {
     event.preventDefault()
     const nextErrors = {}
+    const previousDepartmentIds = editing?.role === 'staff'
+      ? departments.filter((department) => editing.departments.includes(department.name)).map((department) => department.id)
+      : []
+    const nextDepartmentIds = form.role !== 'Staff'
+      ? []
+      : form.isActive
+        ? form.departmentIds
+        : editing?.role === 'staff'
+          ? previousDepartmentIds
+          : []
     if (!form.displayName.trim()) nextErrors.displayName = 'Display name is required.'
     if (!form.email.trim() || !/^.+@.+\..+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email address.'
     if (!editing && form.password.length < 8) nextErrors.password = 'Password must be at least 8 characters.'
@@ -362,13 +491,15 @@ export default function AdminApp() {
   async function runAction(action, account, extra = {}) {
     setSaving(true)
     try {
-      await invoke(action, { userId: account.id, ...extra })
-      setNotice(action === 'reset_password'
-        ? 'Password reset successfully.'
-        : extra.isActive === false
-          ? 'Account archived. You can restore it later.'
+      const result = await invoke(action, { userId: account.id, ...extra })
+      setNotice(action === 'delete_user'
+        ? 'Secretary account permanently deleted. Job Orders were kept and unassigned; linked account history was removed.'
+        : action === 'reset_password'
+          ? 'Password reset successfully.'
           : extra.isActive === true
-            ? 'Account restored.'
+            ? result.needsDepartment
+              ? 'Account activated. Assign a department before the staff member can receive production work.'
+              : 'Account activated. The user can sign in again.'
             : 'Account status updated.')
       setNoticeType('success')
       setConfirmAction(null)
@@ -414,6 +545,7 @@ export default function AdminApp() {
             ['Job Orders', 'orders'],
             ['Customers', 'customers'],
             ['Reports', 'reports'],
+            ['Department Workload', 'orders'],
             ['Staff / Assignments', 'users'],
           ].map(([label, icon]) => (
             <button type="button" key={label} className={`nav-link ${page === label ? 'nav-active' : ''}`} onClick={() => { setPage(label); setMobileNavOpen(false) }}>
@@ -517,7 +649,7 @@ export default function AdminApp() {
               <div className="admin-toolbar">
                 <label className="admin-search"><span className="sr-only">Search accounts</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or email" /></label>
                 <label><span className="sr-only">Filter role</span><select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option>All</option><option>Secretary</option><option>Staff</option></select></label>
-                <label><span className="sr-only">Filter status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All</option><option>Active</option><option>Inactive</option></select></label>
+                <label><span className="sr-only">Filter status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All</option><option>Active</option><option>Inactive</option><option>Resigned</option></select></label>
                 <button className="admin-primary admin-toolbar-create" type="button" onClick={openCreate}>+ Create account</button>
               </div>
 
@@ -527,21 +659,25 @@ export default function AdminApp() {
                 <div className="admin-table-wrap">
                   <table className="admin-table">
                     <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Departments</th><th>Account status</th><th>Created date</th><th>Actions</th></tr></thead>
-                    <tbody>{filteredAccounts.map((account) => (
+                    <tbody>{filteredAccounts.map((account, index) => (
                       <tr key={account.id}>
                         <td><div className="admin-user-cell"><span className="admin-avatar">{initials(account.displayName || account.email)}</span><strong>{account.displayName || 'Unnamed user'}</strong></div></td>
                         <td>{account.email}</td>
                         <td><span className={`role-pill ${account.role}`}>{account.role}</span></td>
                         <td>{account.role === 'staff' ? (account.departments.join(', ') || 'None') : '—'}</td>
-                        <td><span className={`status-pill ${account.isActive ? 'active' : 'inactive'}`}>{account.isActive ? 'Active' : 'Inactive'}</span></td>
+                        <td><span className={`status-pill ${account.accountStatus}`}>{account.accountStatus === 'active' ? 'Active' : account.accountStatus === 'resigned' ? 'Resigned' : 'Inactive'}</span></td>
                         <td>{account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—'}</td>
                         <td><div className="admin-actions">
-                          <details className="admin-action-menu">
+                          <details className={`admin-action-menu ${index >= filteredAccounts.length - 2 ? 'menu-up' : ''}`}>
                             <summary className="admin-action-trigger">Actions<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
                             <div className="admin-action-menu-list">
                               <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); openEdit(account) }}><UserActionIcon name="edit" />Edit</button>
-                              {account.role !== 'admin' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'active', account }) }}><UserActionIcon name={account.isActive ? 'inactive' : 'active'} />{account.isActive ? 'Archive account' : 'Restore account'}</button>}
+                              {account.role === 'staff' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openHandover(account) }}><UserActionIcon name="inactive" />Resign &amp; hand over</button>}
+                              {account.role === 'secretary' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openSecretaryHandover(account) }}><UserActionIcon name="inactive" />Resign &amp; hand over</button>}
+                              {account.accountStatus !== 'active' && account.role === 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openReactivation(account) }}><UserActionIcon name="active" />Reactivate staff</button>}
+                              {account.accountStatus !== 'active' && account.role !== 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'active', account }) }}><UserActionIcon name="active" />Activate account</button>}
                               {account.role !== 'admin' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'reset', account }) }}><UserActionIcon name="reset" />Reset password</button>}
+                              {account.role === 'secretary' && account.accountStatus !== 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'delete', account }) }}><UserActionIcon name="delete" />Delete permanently</button>}
                             </div>
                           </details>
                         </div></td>
@@ -552,7 +688,7 @@ export default function AdminApp() {
               )}
             </section>
           </div>
-        ) : ['Dashboard', 'Job Orders', 'Customers', 'Reports'].includes(page) ? (
+        ) : ['Dashboard', 'Job Orders', 'Customers', 'Reports', 'Department Workload'].includes(page) ? (
           <AdminRecords
             page={page}
             accounts={accounts}
@@ -562,7 +698,7 @@ export default function AdminApp() {
           />
         ) : page === 'Staff / Assignments' ? (
           notificationWorkspace
-            ? <div className="page-content"><StaffPage workspace={notificationWorkspace} onOpenOrder={() => setPage('Job Orders')} /></div>
+            ? <div className="page-content"><StaffPage workspace={notificationWorkspace} /></div>
             : <div className="page-content admin-page"><header className="admin-header"><div><span className="admin-eyebrow">TEAM</span><h1>Staff & assignments</h1><p>Workload and open assignments by team member.</p></div></header><section className="admin-panel admin-placeholder">{notificationWorkspaceError || 'Loading staff assignments...'}</section></div>
         ) : (
           <div className="page-content admin-page"><header className="admin-header"><div><span className="admin-eyebrow">ADMINISTRATION</span><h1>{page}</h1><p>Manage system-wide administration preferences.</p></div></header><section className="admin-panel admin-placeholder"><p>System settings are available here for future configuration.</p></section></div>
@@ -581,7 +717,7 @@ export default function AdminApp() {
                 {modal === 'create' && <label><span>Role</span><select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option>Secretary</option><option>Staff</option></select></label>}
                 {modal === 'edit' && editing?.role !== 'admin' && <label><span>Role</span><select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option>Secretary</option><option>Staff</option></select></label>}
                 {modal === 'edit' && editing?.role === 'admin' && <label><span>Role</span><input value="Admin" disabled /></label>}
-                {editing && <label className="account-status-field"><span>Account status</span><select value={form.isActive ? 'Active' : 'Inactive'} onChange={(event) => setAccountActive(event.target.value === 'Active')}><option>Active</option><option>Inactive</option></select></label>}
+                {editing && <label className="account-status-field"><span>Account status</span><input value={editing.accountStatus === 'active' ? 'Active' : editing.accountStatus === 'resigned' ? 'Resigned' : 'Inactive'} disabled /></label>}
               </div>
               {form.role === 'Staff' && (
                 <fieldset className="department-field" aria-describedby={errors.departments ? 'staff-department-error' : 'staff-department-help'}>
@@ -626,6 +762,95 @@ export default function AdminApp() {
         </div>
       )}
 
+      {reactivation && (
+        <div className="modal-backdrop">
+          <section className="admin-modal handover-modal" role="dialog" aria-modal="true" aria-labelledby="reactivation-title">
+            <div className="modal-header">
+              <div><span>STAFF REACTIVATION</span><h2 id="reactivation-title">Review return to work</h2></div>
+              <button type="button" aria-label="Close" disabled={saving} onClick={() => setReactivation(null)}>×</button>
+            </div>
+            <div className="handover-summary">
+              <div><small>Staff member</small><strong>{reactivation.preview.previousStaff.name}</strong></div>
+              <div><small>Selected departments</small><strong>{reactivation.departmentIds.length}</strong></div>
+            </div>
+            <fieldset className="department-field">
+              <legend>Restore department responsibilities</legend>
+              <small>Existing Job Order assignments remain unchanged. Only explicitly selected departments are restored.</small>
+              <div role="group" aria-label="Staff departments">
+                {reactivation.preview.departments.map((department) => {
+                  const checked = reactivation.departmentIds.includes(department.id)
+                  const disabled = department.occupied && !checked
+                  return (
+                    <label className={`department-option ${checked ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''}`} key={department.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={(event) => setReactivation((current) => ({
+                          ...current,
+                          departmentIds: event.target.checked
+                            ? [...current.departmentIds, department.id]
+                            : current.departmentIds.filter((id) => id !== department.id),
+                        }))}
+                      />
+                      {department.name}{department.previous ? ' — previous responsibility' : ''}{department.occupied ? ' — owned by another staff member' : ''}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+            <div className="modal-actions">
+              <button type="button" className="admin-secondary" disabled={saving} onClick={() => setReactivation(null)}>Cancel</button>
+              <button type="button" className="admin-primary" disabled={saving || !reactivation.departmentIds.length} onClick={completeReactivation}>
+                {saving ? 'Reactivating…' : 'Confirm reactivation'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {handover && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="admin-modal handover-modal" role="dialog" aria-modal="true" aria-labelledby="handover-title">
+            <div className="modal-header"><div><span>STAFF OFFBOARDING</span><h2 id="handover-title">Resign &amp; hand over work</h2></div><button type="button" aria-label="Close" disabled={saving} onClick={() => setHandover(null)}>×</button></div>
+            <div className="handover-summary">
+              <div><small>Previous staff</small><strong>{handover.preview.previousStaff.name}</strong></div>
+              <div><small>Affected departments</small><strong>{handover.preview.departments.join(', ') || 'None'}</strong></div>
+              <div><small>To transfer</small><strong>{handover.preview.steps.length} job order{handover.preview.steps.length === 1 ? '' : 's'}</strong></div>
+              <div><small>Completed excluded</small><strong>{handover.preview.completedExcludedCount}</strong></div>
+            </div>
+            <div className="admin-form-grid handover-fields"><label><span>Replacement staff</span><select value={handover.replacementStaffId} onChange={(event) => setHandover((current) => ({ ...current, replacementStaffId: event.target.value }))}><option value="">Select replacement</option>{handover.preview.replacements.map((staff) => <option key={staff.id} value={staff.id}>{staff.name}</option>)}</select></label></div>
+            <div className="handover-counts"><span>{handover.preview.pendingCount} Pending</span><span>{handover.preview.inProgressCount} In Progress</span><span>{handover.preview.needsRedoCount || 0} Needs Redo</span></div>
+            <div className="admin-table-wrap handover-table-wrap"><table className="admin-table"><thead><tr><th>Job order</th><th>Customer</th><th>Department</th><th>Status</th><th>Previous staff</th><th>New staff</th></tr></thead><tbody>{handover.preview.steps.length ? handover.preview.steps.map((step) => {
+              const replacement = handover.preview.replacements.find((staff) => staff.id === handover.replacementStaffId)
+              return <tr key={step.id}><td>{step.orderNumber || '—'}</td><td>{step.customer}</td><td>{step.department}</td><td>{step.status}</td><td>{handover.preview.previousStaff.name}</td><td>{replacement?.name || 'Not selected'}</td></tr>
+            }) : <tr><td colSpan="6">No Pending or In Progress job orders are assigned to this staff member.</td></tr>}</tbody></table></div>
+            <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setHandover(null)}>Cancel</button><button type="button" className="admin-primary" disabled={saving || !handover.replacementStaffId} onClick={() => setHandover((current) => ({ ...current, confirming: true }))}>Review transfer</button></div>
+          </section>
+        </div>
+      )}
+
+      {handover?.confirming && (
+        <div className="modal-backdrop"><section className="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="handover-confirm-title"><h2 id="handover-confirm-title">Confirm staff handover?</h2><p>Pending, In Progress, and Needs Redo work will move. Completed work and its history will remain unchanged under {handover.preview.previousStaff.name}. Existing proofs and rejection reasons are preserved.</p><div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setHandover((current) => ({ ...current, confirming: false }))}>Back</button><button type="button" className="admin-primary" disabled={saving} onClick={completeHandover}>{saving ? 'Transferring…' : 'Confirm transfer'}</button></div></section></div>
+      )}
+
+      {secretaryHandover && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="admin-modal handover-modal" role="dialog" aria-modal="true" aria-labelledby="secretary-handover-title">
+            <div className="modal-header"><div><span>SECRETARY OFFBOARDING</span><h2 id="secretary-handover-title">Resign &amp; hand over</h2></div><button type="button" aria-label="Close" disabled={saving} onClick={() => setSecretaryHandover(null)}>×</button></div>
+            <p className="handover-note">All active Job Orders assigned to this secretary will transfer to the replacement. Completed and cancelled Job Orders remain as historical records.</p>
+            <div className="handover-summary"><div><small>Previous secretary</small><strong>{secretaryHandover.preview.previousSecretary.name}</strong></div><div><small>Replacement secretary</small><strong>{secretaryHandover.preview.replacements.find((secretary) => secretary.id === secretaryHandover.replacementSecretaryId)?.name || 'Not selected'}</strong></div><div><small>To transfer</small><strong>{secretaryHandover.preview.activeOrders.length} Job Order{secretaryHandover.preview.activeOrders.length === 1 ? '' : 's'}</strong></div><div><small>Completed excluded</small><strong>{secretaryHandover.preview.completedExcludedCount}</strong></div></div>
+            <label className="handover-select"><span>Replacement secretary</span><select value={secretaryHandover.replacementSecretaryId} onChange={(event) => setSecretaryHandover((current) => ({ ...current, replacementSecretaryId: event.target.value }))}><option value="">Select replacement</option>{secretaryHandover.preview.replacements.map((secretary) => <option key={secretary.id} value={secretary.id}>{secretary.name}</option>)}</select></label>
+            <div className="admin-table-wrap handover-table-wrap"><table className="admin-table"><thead><tr><th>Job order</th><th>Customer</th><th>Department</th><th>Status</th><th>Previous secretary</th><th>New secretary</th></tr></thead><tbody>{secretaryHandover.preview.activeOrders.length ? secretaryHandover.preview.activeOrders.map((order) => <tr key={order.number}><td>{order.number || '—'}</td><td>{order.customer}</td><td>{order.department}</td><td>{order.status}</td><td>{secretaryHandover.preview.previousSecretary.name}</td><td>{secretaryHandover.preview.replacements.find((secretary) => secretary.id === secretaryHandover.replacementSecretaryId)?.name || 'Not selected'}</td></tr>) : <tr><td colSpan="6">No active Job Orders are assigned to this secretary.</td></tr>}</tbody></table></div>
+            <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setSecretaryHandover(null)}>Cancel</button><button type="button" className="admin-primary" disabled={saving || !secretaryHandover.replacementSecretaryId} onClick={() => setSecretaryHandover((current) => ({ ...current, confirming: true }))}>Review handover</button></div>
+          </section>
+        </div>
+      )}
+
+      {secretaryHandover?.confirming && (
+        <div className="modal-backdrop"><section className="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="secretary-handover-confirm-title"><h2 id="secretary-handover-confirm-title">Confirm secretary handover?</h2><p>{secretaryHandover.preview.activeOrders.length} active Job Order{secretaryHandover.preview.activeOrders.length === 1 ? '' : 's'} will move to {secretaryHandover.preview.replacements.find((secretary) => secretary.id === secretaryHandover.replacementSecretaryId)?.name}. Completed Job Orders remain under {secretaryHandover.preview.previousSecretary.name}.</p><div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setSecretaryHandover((current) => ({ ...current, confirming: false }))}>Back</button><button type="button" className="admin-primary" disabled={saving} onClick={completeSecretaryHandover}>{saving ? 'Completing…' : 'Confirm handover'}</button></div></section></div>
+      )}
+
       {confirmClose && (
         <div className="modal-backdrop discard-confirm-backdrop" role="presentation">
           <section className="confirm-modal discard-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="discard-confirm-title" aria-describedby="discard-confirm-description">
@@ -645,19 +870,23 @@ export default function AdminApp() {
 
       {confirmAction && (
         <div className="modal-backdrop"><div className="confirm-modal" role="alertdialog" aria-modal="true">
-          <h2>{confirmAction.kind === 'reset' ? 'Reset password?' : `${confirmAction.account.isActive ? 'Archive' : 'Restore'} account?`}</h2>
+          <h2>{confirmAction.kind === 'reset' ? 'Reset password?' : confirmAction.kind === 'delete' ? 'Permanently delete account?' : 'Activate account?'}</h2>
           {confirmAction.kind === 'reset' ? (
             <label className="reset-password"><span>New password</span><div className="admin-password-input"><input type={isResetPasswordVisible ? 'text' : 'password'} id="reset-password-input" minLength="8" /><button className="admin-visibility-toggle" type="button" aria-label={isResetPasswordVisible ? 'Hide password' : 'Show password'} aria-pressed={isResetPasswordVisible} onClick={() => setIsResetPasswordVisible((visible) => !visible)}>{isResetPasswordVisible ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 5.1A10.8 10.8 0 0 1 12 4.9c5.2 0 8.7 4.4 9.7 6.1a2 2 0 0 1 0 2c-.4.7-1.2 1.8-2.3 2.8M6.6 6.6C4.1 8.2 2.7 10.7 2.3 11.4a2 2 0 0 0 0 2C3.3 15 6.8 19.1 12 19.1c1.3 0 2.4-.2 3.4-.6" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.3 12.4a2 2 0 0 1 0-.8C3.3 10 6.8 4.9 12 4.9s8.7 5.1 9.7 6.7a2 2 0 0 1 0 .8c-1 1.6-4.5 6.7-9.7 6.7S3.3 14 2.3 12.4Z" /><circle cx="12" cy="12" r="3" /></svg>}</button></div></label>
-          ) : <p>{confirmAction.account.isActive
-            ? `${confirmAction.account.email} will be archived, signed out, and retained so it can be restored later. Its department assignments will be released.`
-            : `${confirmAction.account.email} will be restored. For staff accounts, assign an available department in Edit account before restoring.`}</p>}
-          <div className="modal-actions"><button type="button" className="admin-secondary" onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className="admin-primary" disabled={saving} onClick={() => {
+          ) : confirmAction.kind === 'delete' ? (
+            <p>
+              Permanently delete {confirmAction.account.displayName || confirmAction.account.email}? Completed and cancelled Job Orders will remain but lose this Secretary assignment. Linked assignment and handover history will be removed. Active Job Orders must be handed over first; shared workspace ownership will move to the signed-in administrator if needed.
+            </p>
+          ) : <p>{confirmAction.account.email} will be activated and can sign in again. Staff members keep their existing department assignments.</p>}
+          <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={confirmAction.kind === 'delete' ? 'discard-confirm-danger' : 'admin-primary'} disabled={saving} onClick={() => {
             if (confirmAction.kind === 'reset') {
               const password = document.getElementById('reset-password-input')?.value || ''
               if (password.length < 8) { setNoticeType('error'); setNotice('Password must be at least 8 characters.'); return }
               runAction('reset_password', confirmAction.account, { password })
-            } else runAction('set_user_active', confirmAction.account, { isActive: !confirmAction.account.isActive })
-          }}>{confirmAction.kind === 'reset' ? 'Reset password' : confirmAction.account.isActive ? 'Archive account' : 'Restore account'}</button></div>
+            } else if (confirmAction.kind === 'delete') {
+              runAction('delete_user', confirmAction.account)
+            } else runAction('set_user_active', confirmAction.account, { isActive: true })
+          }}>{confirmAction.kind === 'reset' ? 'Reset password' : confirmAction.kind === 'delete' ? 'Delete permanently' : 'Activate account'}</button></div>
         </div></div>
       )}
     </div>

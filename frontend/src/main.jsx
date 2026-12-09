@@ -63,7 +63,7 @@ function App() {
         clearStoredSession()
         await supabase.auth.signOut()
         setMessageType('error')
-        setLoginMessage('This account is inactive. Ask an administrator to activate it.')
+        setLoginMessage(account.status === 'resigned' ? 'This account has resigned and cannot sign in.' : 'This account is inactive. Ask an administrator to activate it.')
         return
       }
 
@@ -90,15 +90,22 @@ function App() {
       setLoginMessage('Signing in…')
       setMessageType('info')
       try {
-        const { data, error } = await supabase.auth.signInWithPassword({ email: username.trim(), password })
-        if (error || !data.user) {
+        const { data: loginResult, error } = await supabase.functions.invoke('account-login', {
+          body: { email: username.trim(), password },
+        })
+        if (error || !loginResult?.success || !loginResult?.session) {
+          let loginError = loginResult?.error || ''
+          if (!loginError && error && typeof error === 'object' && 'context' in error && error.context instanceof Response) {
+            const response = await error.context.clone().json().catch(() => null)
+            loginError = typeof response?.error === 'string' ? response.error : ''
+          }
           setIsLoggedIn(false)
           setMessageType('error')
-          setLoginMessage(error?.message === 'Invalid login credentials'
-            ? 'Invalid email or password. Confirm the email and that this account belongs to the configured Supabase project.'
-            : error?.message || 'Unable to sign in.')
+          setLoginMessage(loginError || 'Invalid email or password.')
           return
         }
+        const { data, error: sessionError } = await supabase.auth.setSession(loginResult.session)
+        if (sessionError || !data.user) throw sessionError || new Error('Unable to start your session.')
         const role = getUserAppRole(data.user)
         if (!role) {
           sessionStorage.removeItem(SESSION_KEY)
@@ -116,7 +123,7 @@ function App() {
           await supabase.auth.signOut()
           setIsLoggedIn(false)
           setMessageType('error')
-          setLoginMessage('This account is inactive. Ask an administrator to activate it.')
+          setLoginMessage(account.status === 'resigned' ? 'This account has resigned and cannot sign in.' : 'This account is inactive. Ask an administrator to activate it.')
           return
         }
         sessionStorage.setItem(SESSION_KEY, 'active')

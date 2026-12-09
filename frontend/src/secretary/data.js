@@ -1,5 +1,6 @@
 export const ORDER_STATUSES = [
   'New',
+  'Pending',
   'Confirmed',
   'In Progress',
   'Quality Check',

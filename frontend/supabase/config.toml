@@ -2,3 +2,6 @@ project_id = "febwlldzdboqcyqywimu"
 
 [functions.account-management]
 verify_jwt = false
+
+[functions.account-login]
+verify_jwt = false

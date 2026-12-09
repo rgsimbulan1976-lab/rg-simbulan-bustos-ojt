@@ -41,10 +41,9 @@ security definer
 set search_path = public, auth
 as $$
 declare
-  current_role text := auth.jwt() -> 'app_metadata' ->> 'role';
   workspace_data jsonb;
 begin
-  if current_role not in ('admin', 'secretary') then
+  if auth.uid() is null or not public.is_app_manager() then
     raise exception 'Only Admin and Secretary accounts can access the shared workspace.'
       using errcode = '42501';
   end if;
@@ -59,22 +58,21 @@ begin
 end;
 $$;
 
-create or replace function public.save_shared_workspace(p_data jsonb)
-returns boolean
+create or replace function public.save_shared_workspace(p_workspace jsonb)
+returns void
 language plpgsql
 security definer
 set search_path = public, auth
 as $$
 declare
-  current_role text := auth.jwt() -> 'app_metadata' ->> 'role';
   workspace_owner uuid;
 begin
-  if current_role not in ('admin', 'secretary') then
+  if auth.uid() is null or not public.is_app_manager() then
     raise exception 'Only Admin and Secretary accounts can update the shared workspace.'
       using errcode = '42501';
   end if;
 
-  if jsonb_typeof(p_data) <> 'object' then
+  if jsonb_typeof(p_workspace) <> 'object' then
     raise exception 'Workspace data must be a JSON object.'
       using errcode = '22023';
   end if;
@@ -89,12 +87,12 @@ begin
   end if;
 
   insert into public.app_workspaces (owner_id, data, updated_at)
-  values (workspace_owner, p_data, now())
+  values (workspace_owner, p_workspace, now())
   on conflict (owner_id) do update
     set data = excluded.data,
         updated_at = excluded.updated_at;
 
-  return true;
+  return;
 end;
 $$;
 

@@ -1,8 +1,21 @@
 import { supabase } from './supabase'
+import { countOpenDepartmentJobs } from './staffWorkload'
 
 const STAFF_PROOF_BUCKET = 'staff-proofs'
 const MAX_PROOF_SIZE = 10 * 1024 * 1024
 const ALLOWED_PROOF_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+
+function formatProofUploadError(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  const status = error && typeof error === 'object' ? error.statusCode || error.status : ''
+  if (status === 403 || /row-level security|not authorized/i.test(message)) {
+    return new Error('Proof upload was denied. Start the assigned production step first, then try again.')
+  }
+  if (status === 400 || /bucket not found|invalid.*key/i.test(message)) {
+    return new Error('Proof photo could not be uploaded. Refresh the page and try the photo again.')
+  }
+  return error instanceof Error ? error : new Error('Proof upload failed.')
+}
 
 function requireSupabase() {
   if (!supabase) {
@@ -11,8 +24,6 @@ function requireSupabase() {
   return supabase
 }
 
-const HOUR_MS = 60 * 60 * 1000
-const DAY_MS = 24 * HOUR_MS
 const OPEN_STEP_STATUSES = ['Pending', 'In Progress', 'Needs Redo']
 
 const parseTimestamp = (value) => {
@@ -23,7 +34,7 @@ const parseTimestamp = (value) => {
 export async function fetchStaffDirectory() {
   const startOfToday = new Date()
   startOfToday.setHours(0, 0, 0, 0)
-  const stepFields = 'id,order_id,order_number,department_id,status,assigned_staff_id,started_at,completed_at,updated_at,created_at,reject_reason'
+  const stepFields = 'order_id,department_id,status,assigned_staff_id,started_at,completed_at,updated_at'
   const client = requireSupabase()
   const [staffResult, departmentResult, assignmentResult, openStepsResult, completedTodayResult] = await Promise.all([
     client.from('staff_profiles').select('user_id,email,display_name,is_active').order('display_name'),
@@ -46,10 +57,6 @@ export async function fetchStaffDirectory() {
   const staffRows = staffResult.data || []
   const openSteps = openStepsResult.data || []
   const completedToday = completedTodayResult.data || []
-  const departmentById = new Map(departments.map((department) => [department.id, department.name]))
-  const staffNameById = new Map(staffRows.map((person) => [person.user_id, person.display_name || person.email || 'Staff']))
-  const now = Date.now()
-
   const departmentIdsByStaff = new Map()
   for (const assignment of assignmentResult.data || []) {
     const assigned = departmentIdsByStaff.get(assignment.staff_id) || []
@@ -60,6 +67,7 @@ export async function fetchStaffDirectory() {
   const staff = staffRows.map((person) => {
     const departmentIds = departmentIdsByStaff.get(person.user_id) || []
     const ownOpenSteps = openSteps.filter((step) => step.assigned_staff_id === person.user_id)
+    const openDepartmentJobs = countOpenDepartmentJobs(openSteps, departmentIds)
     const ownCompletedToday = completedToday.filter((step) => (
       step.completed_by === person.user_id || step.assigned_staff_id === person.user_id
     ))
@@ -76,6 +84,7 @@ export async function fetchStaffDirectory() {
         inProgress: ownOpenSteps.filter((step) => step.status === 'In Progress').length,
         needsRedo: ownOpenSteps.filter((step) => step.status === 'Needs Redo').length,
         completedToday: ownCompletedToday.length,
+        openDepartmentJobs,
         waiting: openSteps.filter((step) => (
           step.status === 'Pending' && departmentIds.includes(step.department_id)
         )).length,
@@ -84,31 +93,7 @@ export async function fetchStaffDirectory() {
     }
   })
 
-  const attention = openSteps.map((step) => {
-    const startedAt = parseTimestamp(step.started_at)
-    const waitingSince = parseTimestamp(step.updated_at || step.created_at)
-    const base = {
-      ...step,
-      department: departmentById.get(step.department_id) || '',
-      assignedStaffName: staffNameById.get(step.assigned_staff_id) || '',
-    }
-    if (step.status === 'Needs Redo') {
-      return { ...base, severity: 'redo', ageMs: 0 }
-    }
-    if (step.status === 'In Progress') {
-      const ageMs = startedAt ? now - startedAt : 0
-      return ageMs > 3 * DAY_MS ? { ...base, severity: 'slow', ageMs } : null
-    }
-    const ageMs = waitingSince ? now - waitingSince : 0
-    return ageMs > DAY_MS ? { ...base, severity: 'waiting', ageMs } : null
-  }).filter(Boolean)
-
-  const severityRank = { redo: 0, slow: 1, waiting: 2 }
-  attention.sort((left, right) => (
-    severityRank[left.severity] - severityRank[right.severity] || right.ageMs - left.ageMs
-  ))
-
-  return { departments, staff, attention }
+  return { departments, staff }
 }
 
 export async function saveStaffDepartments(staffId, departmentIds) {
@@ -152,7 +137,7 @@ export async function fetchStaffQueue() {
   const client = requireSupabase()
   const [stepsResult, ordersResult, departmentsResult] = await Promise.all([
     client.from('order_steps')
-      .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,is_parallel')
+      .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,is_parallel,paused_at,pause_reason')
       .in('status', ['Pending', 'In Progress', 'Needs Redo'])
       .order('sequence', { ascending: true }),
     client.from('job_orders')
@@ -208,7 +193,7 @@ export async function fetchStaffWorkspaceData() {
   const client = requireSupabase()
   const [stepsResult, ordersResult, departmentsResult, activityResult] = await Promise.all([
     client.from('order_steps')
-      .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,approved_at,is_parallel,updated_at')
+      .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,approved_at,is_parallel,updated_at,paused_at,pause_reason')
       .order('updated_at', { ascending: false }),
     client.from('job_orders')
       .select('owner_id,job_order_number,customer_name,service,description,status,priority,due_date,created_on,completed_on,raw_data'),
@@ -270,7 +255,7 @@ export async function fetchStaffWorkspaceData() {
 export async function fetchStaffStepDetails(stepId) {
   const client = requireSupabase()
   const { data: step, error: stepError } = await client.from('order_steps')
-    .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,is_parallel')
+    .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,note,reject_reason,is_parallel,paused_at,pause_reason')
     .eq('id', stepId)
     .maybeSingle()
   if (stepError) throw stepError
@@ -361,6 +346,21 @@ export async function completeStaffStep(stepId, note) {
   if (error) throw error
 }
 
+export async function pauseStaffStep(stepId, reason) {
+  const client = requireSupabase()
+  const { error } = await client.rpc('pause_order_step', {
+    p_step_id: stepId,
+    p_reason: reason.trim(),
+  })
+  if (error) throw error
+}
+
+export async function resumeStaffStep(stepId) {
+  const client = requireSupabase()
+  const { error } = await client.rpc('resume_order_step', { p_step_id: stepId })
+  if (error) throw error
+}
+
 async function compressProofImage(file) {
   if (!ALLOWED_PROOF_TYPES.has(file.type)) {
     throw new Error(`${file.name}: choose a JPG, PNG, or WebP image.`)
@@ -417,7 +417,7 @@ export async function uploadStaffProofs({ ownerId, orderId, stepId, userId, file
         throw new Error(`${error instanceof Error ? error.message : 'Proof upload failed.'} Cleanup also failed: ${cleanupError.message}`)
       }
     }
-    throw error
+    throw formatProofUploadError(error)
   }
 }
 

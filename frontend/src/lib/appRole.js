@@ -6,13 +6,14 @@ export function getUserAppRole(user) {
 }
 
 export async function getAppAccountStatus(supabase, user) {
-  if (!supabase || !user?.id) return { isActive: true, role: getUserAppRole(user) }
+  if (!supabase || !user?.id) return { isActive: true, status: 'active', role: getUserAppRole(user) }
   const { data, error } = await supabase
     .from('app_accounts')
-    .select('role,is_active')
+    .select('role,is_active,account_status')
     .eq('user_id', user.id)
     .maybeSingle()
-  if (error) return { isActive: true, role: getUserAppRole(user) }
-  if (!data) return { isActive: true, role: getUserAppRole(user) }
-  return { isActive: data.is_active !== false, role: data.role || getUserAppRole(user) }
+  if (error) return { isActive: true, status: 'active', role: getUserAppRole(user) }
+  if (!data) return { isActive: true, status: 'active', role: getUserAppRole(user) }
+  const status = data.account_status || (data.is_active === false ? 'inactive' : 'active')
+  return { isActive: status === 'active' && data.is_active !== false, status, role: data.role || getUserAppRole(user) }
 }

@@ -147,7 +147,7 @@ export async function fetchSecretaryOrderProgress(orderId) {
   const ownerId = await getSharedWorkspaceOwnerId()
   const { data: steps, error: stepsError } = await supabase
     .from('order_steps')
-    .select('id,department_id,sequence,status,note,updated_at,started_at,completed_at,assigned_staff_id,reject_reason')
+    .select('id,department_id,sequence,status,note,updated_at,started_at,completed_at,assigned_staff_id,reject_reason,approved_at,reviewed_by,reviewed_at,review_outcome')
     .eq('owner_id', ownerId)
     .eq('order_id', orderId)
     .order('sequence')
@@ -192,6 +192,43 @@ export async function fetchSecretaryOrderProgress(orderId) {
     department: departmentById.get(step.department_id) || '',
     assignedStaffName: staffNameById.get(step.assigned_staff_id) || '',
     proofs: proofsByStepId.get(step.id) || [],
+  }))
+}
+
+export async function fetchOrderStepAssignmentHistory(orderId) {
+  if (!supabase || !orderId) return []
+  const ownerId = await getSharedWorkspaceOwnerId()
+  const { data: history, error } = await supabase
+    .from('order_step_assignment_history')
+    .select('id,order_number,order_step_id,department_id,previous_staff_id,previous_staff_name,new_staff_id,new_staff_name,previous_status,current_status,reason,changed_by,changed_at')
+    .eq('owner_id', ownerId)
+    .eq('order_id', orderId)
+    .order('changed_at', { ascending: false })
+  if (error) throw error
+  if (!history?.length) return []
+
+  const departmentIds = [...new Set(history.map((entry) => entry.department_id).filter(Boolean))]
+  const administratorIds = [...new Set(history.map((entry) => entry.changed_by).filter(Boolean))]
+  const [departmentsResult, administratorsResult] = await Promise.all([
+    departmentIds.length
+      ? supabase.from('departments').select('id,name').in('id', departmentIds)
+      : Promise.resolve({ data: [], error: null }),
+    administratorIds.length
+      ? supabase.from('app_accounts').select('user_id,display_name,email').in('user_id', administratorIds)
+      : Promise.resolve({ data: [], error: null }),
+  ])
+  const queryError = departmentsResult.error || administratorsResult.error
+  if (queryError) throw queryError
+  const departmentNames = new Map((departmentsResult.data || []).map((department) => [department.id, department.name]))
+  const administratorNames = new Map((administratorsResult.data || []).map((account) => [
+    account.user_id,
+    account.display_name || account.email || 'Administrator',
+  ]))
+
+  return history.map((entry) => ({
+    ...entry,
+    department_name: departmentNames.get(entry.department_id) || 'Department',
+    changed_by_name: administratorNames.get(entry.changed_by) || 'Administrator',
   }))
 }
 

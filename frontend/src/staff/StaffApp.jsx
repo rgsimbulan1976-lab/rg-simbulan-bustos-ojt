@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import logo from '../viber_image_2026-12-01_13-03-53-342.png'
 import { supabase } from '../lib/supabase'
 import {
@@ -8,13 +8,16 @@ import {
   fetchStaffQueue,
   fetchStaffStepDetails,
   fetchStaffWorkspaceData,
+  pauseStaffStep,
   startStaffStep,
+  resumeStaffStep,
   subscribeToMyStaffData,
   subscribeToStaffQueue,
   uploadStaffProofs,
 } from '../lib/staffStore'
 import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
 import BrandLoading from '../shared/BrandLoading'
+import DateRangePicker from '../shared/DateRangePicker'
 import '../secretary/dashboard.css'
 import './staff.css'
 
@@ -124,12 +127,22 @@ function StaffApp() {
   const [workspaceError, setWorkspaceError] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [queueSearch, setQueueSearch] = useState('')
+  const [queueStatusFilter, setQueueStatusFilter] = useState('active')
   const [orderSearch, setOrderSearch] = useState('')
   const [orderStatusFilter, setOrderStatusFilter] = useState('all')
   const [orderDepartmentFilter, setOrderDepartmentFilter] = useState('all')
   const [orderFromDate, setOrderFromDate] = useState('')
   const [orderToDate, setOrderToDate] = useState('')
   const [orderSortBy, setOrderSortBy] = useState('dueDate')
+  const [isOrderFilterMenuOpen, setIsOrderFilterMenuOpen] = useState(false)
+  const [draftOrderFilters, setDraftOrderFilters] = useState({
+    status: 'all',
+    department: 'all',
+    fromDate: '',
+    toDate: '',
+    sortBy: 'dueDate',
+  })
+  const orderFilterMenuRef = useRef(null)
   const [orderPage, setOrderPage] = useState(1)
   const [scheduleStatusFilter, setScheduleStatusFilter] = useState('All')
 const [reportFromDate, setReportFromDate] = useState('')
@@ -143,6 +156,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
   const [actionMessage, setActionMessage] = useState('')
   const [actionPending, setActionPending] = useState(false)
   const [proofNote, setProofNote] = useState('')
+  const [pauseReason, setPauseReason] = useState('Waiting for materials')
   const [selectedFiles, setSelectedFiles] = useState([])
 
   const loadStaffData = useCallback(async () => {
@@ -325,16 +339,33 @@ const [reportGenerated, setReportGenerated] = useState(false)
 
   const queueCounts = useMemo(() => ({
     pending: departmentQueue.filter((step) => step.status === 'Pending').length,
-    inProgress: departmentQueue.filter((step) => step.status === 'In Progress').length,
+    inProgress: departmentQueue.filter((step) => step.status === 'In Progress' && !step.paused_at).length,
+    paused: departmentQueue.filter((step) => step.status === 'In Progress' && step.paused_at).length,
     needsRedo: departmentQueue.filter((step) => step.status === 'Needs Redo').length,
-    departments: departmentFilter === 'all' ? staffData?.departments.length || 0 : 1,
-  }), [departmentFilter, departmentQueue, staffData?.departments.length])
+  }), [departmentQueue])
 
   const staffOrderRows = useMemo(() => (
     workspaceData.orders.flatMap((order) => order.steps
       .filter((step) => step.assigned_staff_id === staffData?.user?.id)
       .map((step) => ({ order, step })))
   ), [staffData?.user?.id, workspaceData.orders])
+
+  const completedQueue = useMemo(() => {
+    const search = queueSearch.trim().toLowerCase()
+    return staffOrderRows.filter(({ order, step }) => (
+      step.status === 'Completed'
+      && (departmentFilter === 'all' || step.department_id === departmentFilter)
+      && (!search || [
+        order.number,
+        order.customerName,
+        order.service,
+        step.department?.name,
+        step.sequence,
+      ].some((value) => String(value ?? '').toLowerCase().includes(search)))
+    )).map(({ order, step }) => ({ ...step, order }))
+  }, [departmentFilter, queueSearch, staffOrderRows])
+
+  const visibleQueueRows = queueStatusFilter === 'completed' ? completedQueue : visibleQueue
 
   const staffReportRows = useMemo(() => staffOrderRows.filter(({ order, step }) => (
     (!reportFromDate || order.dueDate >= reportFromDate)
@@ -390,12 +421,19 @@ const [reportGenerated, setReportGenerated] = useState(false)
         && (!orderFromDate || order.dueDate >= orderFromDate)
         && (!orderToDate || order.dueDate <= orderToDate)
     }).sort((left, right) => {
-      if (orderSortBy === 'status') return left.step.status.localeCompare(right.step.status)
+      if (orderSortBy === 'status') {
+        return String(left.step.status || '').localeCompare(String(right.step.status || ''), undefined, { numeric: true, sensitivity: 'base' })
+      }
+      if (orderSortBy === 'number') {
+        const leftNumber = String(left.order.number || '').match(/(\d+)$/)?.[1]
+        const rightNumber = String(right.order.number || '').match(/(\d+)$/)?.[1]
+        if (leftNumber && rightNumber) return Number(leftNumber) - Number(rightNumber)
+      }
       const leftValue = orderSortBy === 'createdAt' ? left.order.createdOn : left.order[orderSortBy]
       const rightValue = orderSortBy === 'createdAt' ? right.order.createdOn : right.order[orderSortBy]
       if (!leftValue) return rightValue ? 1 : 0
       if (!rightValue) return -1
-      return String(leftValue).localeCompare(String(rightValue), undefined, { numeric: true })
+      return String(leftValue).localeCompare(String(rightValue), undefined, { numeric: true, sensitivity: 'base' })
     })
   }, [orderDepartmentFilter, orderFromDate, orderSearch, orderSortBy, orderStatusFilter, orderToDate, staffOrderRows])
 
@@ -407,6 +445,56 @@ const [reportGenerated, setReportGenerated] = useState(false)
   useEffect(() => {
     setOrderPage(1)
   }, [orderDepartmentFilter, orderFromDate, orderSearch, orderSortBy, orderStatusFilter, orderToDate])
+
+  useEffect(() => {
+    if (!isOrderFilterMenuOpen) return undefined
+    const closeMenu = (event) => {
+      if (event.type === 'keydown' && event.key === 'Escape') setIsOrderFilterMenuOpen(false)
+      if (event.type === 'pointerdown' && !orderFilterMenuRef.current?.contains(event.target)) setIsOrderFilterMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeMenu)
+    document.addEventListener('keydown', closeMenu)
+    return () => {
+      document.removeEventListener('pointerdown', closeMenu)
+      document.removeEventListener('keydown', closeMenu)
+    }
+  }, [isOrderFilterMenuOpen])
+
+  const openOrderFilterMenu = () => {
+    setDraftOrderFilters({
+      status: orderStatusFilter,
+      department: orderDepartmentFilter,
+      fromDate: orderFromDate,
+      toDate: orderToDate,
+      sortBy: orderSortBy,
+    })
+    setIsOrderFilterMenuOpen(true)
+  }
+
+  const applyOrderFilters = () => {
+    setOrderStatusFilter(draftOrderFilters.status)
+    setOrderDepartmentFilter(draftOrderFilters.department)
+    setOrderFromDate(draftOrderFilters.fromDate)
+    setOrderToDate(draftOrderFilters.toDate)
+    setOrderSortBy(draftOrderFilters.sortBy)
+    setIsOrderFilterMenuOpen(false)
+  }
+
+  const resetOrderFilters = () => {
+    const clearedFilters = {
+      status: 'all',
+      department: 'all',
+      fromDate: '',
+      toDate: '',
+      sortBy: 'dueDate',
+    }
+    setDraftOrderFilters(clearedFilters)
+    setOrderStatusFilter(clearedFilters.status)
+    setOrderDepartmentFilter(clearedFilters.department)
+    setOrderFromDate(clearedFilters.fromDate)
+    setOrderToDate(clearedFilters.toDate)
+    setOrderSortBy(clearedFilters.sortBy)
+  }
 
   const dashboardCounts = useMemo(() => {
     const todayKey = getLocalDateKey()
@@ -485,6 +573,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
     setActionError('')
     setActionMessage('')
     setProofNote('')
+    setPauseReason('Waiting for materials')
     setSelectedFiles([])
     setDetailsLoading(true)
     try {
@@ -503,6 +592,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
     setActionMessage('')
     setSelectedFiles([])
     setProofNote('')
+    setPauseReason('Waiting for materials')
   }
 
   async function handleStartStep() {
@@ -540,9 +630,41 @@ const [reportGenerated, setReportGenerated] = useState(false)
       }
       await completeStaffStep(stepDetails.step.id, proofNote)
       await Promise.all([refreshQueue(), refreshStepDetails(stepDetails.step.id)])
-      setActionMessage('Update submitted. The next department can now start.')
+      setActionMessage('Work submitted for quality review. The next department can start after approval.')
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Unable to complete this production step.')
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  async function handlePauseStep() {
+    if (!stepDetails) return
+    setActionPending(true)
+    setActionError('')
+    setActionMessage('')
+    try {
+      await pauseStaffStep(stepDetails.step.id, pauseReason)
+      await Promise.all([refreshQueue(), refreshStepDetails(stepDetails.step.id)])
+      setActionMessage('Work paused. This recorded wait will be excluded from active processing time.')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to pause this production step.')
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  async function handleResumeStep() {
+    if (!stepDetails) return
+    setActionPending(true)
+    setActionError('')
+    setActionMessage('')
+    try {
+      await resumeStaffStep(stepDetails.step.id)
+      await Promise.all([refreshQueue(), refreshStepDetails(stepDetails.step.id)])
+      setActionMessage('Work resumed. Active processing time is being recorded.')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to resume this production step.')
     } finally {
       setActionPending(false)
     }
@@ -886,23 +1008,58 @@ const [reportGenerated, setReportGenerated] = useState(false)
                             <span className="staff-search-icon"><StaffIcon name="search" /></span>
                             <input aria-label="Search assigned Job Orders" type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order, customer or service" />
                           </label>
-                          <select aria-label="Filter by step status" value={orderStatusFilter} onChange={(event) => setOrderStatusFilter(event.target.value)}>
-                            <option value="all">All statuses</option>
-                            {['Locked', 'Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status}</option>)}
-                            <option value="Overdue">Overdue</option>
-                          </select>
-                          <select aria-label="Filter by assigned department" value={orderDepartmentFilter} onChange={(event) => setOrderDepartmentFilter(event.target.value)}>
-                            <option value="all">All my departments</option>
-                            {staffData.departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
-                          </select>
-                          <label className="date-filter">Due from<input aria-label="Due from" type="date" value={orderFromDate} onChange={(event) => setOrderFromDate(event.target.value)} /></label>
-                          <label className="date-filter">Due to<input aria-label="Due to" type="date" value={orderToDate} onChange={(event) => setOrderToDate(event.target.value)} /></label>
-                          <select aria-label="Sort assigned Job Orders" value={orderSortBy} onChange={(event) => setOrderSortBy(event.target.value)}>
-                            <option value="dueDate">Sort: due date</option>
-                            <option value="createdAt">Sort: created</option>
-                            <option value="number">Sort: order number</option>
-                            <option value="status">Sort: status</option>
-                          </select>
+                          <div className="order-sort-menu" ref={orderFilterMenuRef}>
+                            <button
+                              className="order-sort-trigger"
+                              type="button"
+                              aria-expanded={isOrderFilterMenuOpen}
+                              aria-controls="staff-order-sort-panel"
+                              onClick={() => isOrderFilterMenuOpen ? setIsOrderFilterMenuOpen(false) : openOrderFilterMenu()}
+                            >
+                              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg>
+                              <span>Sort &amp; filter</span>
+                              <svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+                            </button>
+                            {isOrderFilterMenuOpen && (
+                              <div className="order-sort-panel" id="staff-order-sort-panel">
+                                <label>Sort by
+                                  <select aria-label="Sort assigned Job Orders" value={draftOrderFilters.sortBy} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, sortBy: event.target.value }))}>
+                                    <option value="dueDate">Due date</option>
+                                    <option value="createdAt">Created</option>
+                                    <option value="number">Order number</option>
+                                    <option value="status">Status</option>
+                                  </select>
+                                </label>
+                                <label>Status
+                                  <select aria-label="Filter assigned Job Orders by status" value={draftOrderFilters.status} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, status: event.target.value }))}>
+                                    <option value="all">All statuses</option>
+                                    {['Locked', 'Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status}</option>)}
+                                    <option value="Overdue">Overdue</option>
+                                  </select>
+                                </label>
+                                <label>Department
+                                  <select aria-label="Filter assigned Job Orders by department" value={draftOrderFilters.department} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, department: event.target.value }))}>
+                                    <option value="all">All my departments</option>
+                                    {staffData.departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
+                                  </select>
+                                </label>
+                                <DateRangePicker
+                                  fromDate={draftOrderFilters.fromDate}
+                                  toDate={draftOrderFilters.toDate}
+                                  formatDate={formatDueDate}
+                                  onChange={(nextFromDate, nextToDate) => setDraftOrderFilters((current) => ({
+                                    ...current,
+                                    fromDate: nextFromDate,
+                                    toDate: nextToDate,
+                                  }))}
+                                />
+                                <div className="order-sort-actions">
+                                  <button className="button button-quiet" type="button" onClick={resetOrderFilters}>Reset</button>
+                                  <button className="button button-primary" type="button" onClick={applyOrderFilters}>Apply</button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
                         <div className="bulk-toolbar">
                           <span>{filteredOrderRows.length} assigned department steps</span>
@@ -1136,7 +1293,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                           <span>Ask your Admin or Secretary to reactivate your account before working on production steps.</span>
                         </div>
                       )}
-                      <div className="metric-grid staff-summary-grid">
+                      <div className="metric-grid staff-summary-grid staff-queue-summary-grid">
                         <article className="metric-card">
                           <span className="metric-icon"><StaffIcon name="active" /></span>
                           <span className="metric-copy"><span>Pending</span><strong>{queueCounts.pending}</strong><small>Waiting to start</small></span>
@@ -1147,11 +1304,11 @@ const [reportGenerated, setReportGenerated] = useState(false)
                         </article>
                         <article className="metric-card">
                           <span className="metric-icon metric-amber"><StaffIcon name="due" /></span>
-                          <span className="metric-copy"><span>Needs Redo</span><strong>{queueCounts.needsRedo}</strong><small>Secretary feedback</small></span>
+                          <span className="metric-copy"><span>Paused</span><strong>{queueCounts.paused}</strong><small>Waiting on a dependency</small></span>
                         </article>
                         <article className="metric-card">
-                          <span className="metric-icon"><StaffIcon name="departments" /></span>
-                          <span className="metric-copy"><span>Departments</span><strong>{queueCounts.departments}</strong><small>{departmentFilter === 'all' ? 'Your work areas' : 'Selected work area'}</small></span>
+                          <span className="metric-icon metric-amber"><StaffIcon name="due" /></span>
+                          <span className="metric-copy"><span>Needs Redo</span><strong>{queueCounts.needsRedo}</strong><small>Secretary feedback</small></span>
                         </article>
                       </div>
 
@@ -1161,7 +1318,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                             <p className="eyebrow">PRODUCTION WORK</p>
                             <h2 id="staff-queue-heading">Assigned steps</h2>
                           </div>
-                          <span className="count-chip">{visibleQueue.length} in queue</span>
+                          <span className="count-chip">{visibleQueue.length} active · {completedQueue.length} done</span>
                         </div>
                         <div className="staff-queue-toolbar">
                           <div className="staff-department-tabs" role="group" aria-label="Filter queue by department">
@@ -1193,6 +1350,13 @@ const [reportGenerated, setReportGenerated] = useState(false)
                               placeholder="Search job order, customer or product"
                             />
                           </label>
+                          <label className="staff-queue-sort">
+                            <span>Show</span>
+                            <select aria-label="Filter My Queue by status" value={queueStatusFilter} onChange={(event) => setQueueStatusFilter(event.target.value)}>
+                              <option value="active">Active Job Orders</option>
+                              <option value="completed">Completed Job Orders</option>
+                            </select>
+                          </label>
                         </div>
 
                         {queueActionError && <div className="staff-action-message is-error" role="alert">{queueActionError}</div>}
@@ -1208,7 +1372,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                             <span>{queueError}</span>
                             <button className="button button-primary" type="button" onClick={() => refreshQueue(true)}>Try again</button>
                           </div>
-                        ) : visibleQueue.length ? (
+                        ) : visibleQueueRows.length ? (
                           <div className="table-scroll staff-queue-table-scroll">
                             <table className="data-table staff-queue-table" aria-label="Assigned steps in your queue">
                               <thead>
@@ -1224,7 +1388,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                                 </tr>
                               </thead>
                               <tbody>
-                                {visibleQueue.map((step) => {
+                                {visibleQueueRows.map((step) => {
                                   const overdue = isStepOverdue(step)
                                   const priority = step.order.priority || 'Normal'
                                   return (
@@ -1250,14 +1414,16 @@ const [reportGenerated, setReportGenerated] = useState(false)
                                       <td data-label="Priority">
                                         <em className={`priority priority-${String(priority).toLowerCase()}`}>{priority}</em>
                                       </td>
-                                      <td data-label="Status"><span className={getStepStatusClass(step.status)}>{step.status}</span></td>
+                                      <td data-label="Status"><span className={getStepStatusClass(step.paused_at ? 'Paused' : step.status)}>{step.paused_at ? 'Paused' : step.status}</span></td>
                                       <td data-label="Action">
-                                        {step.status === 'Pending' && !step.assigned_staff_id
+                                        {step.status === 'Completed'
+                                          ? <button className="button staff-queue-open" type="button" onClick={() => openStep(step.id)}>View Job Order</button>
+                                          : step.status === 'Pending' && !step.assigned_staff_id
                                           ? <button className="button staff-queue-open staff-queue-open-start" type="button" disabled={!staffData.profile.is_active || Boolean(acceptingStepId)} onClick={() => handleAcceptQueueStep(step.id)}>
                                             {acceptingStepId === step.id ? 'Accepting…' : 'Accept Job Order'}
                                           </button>
                                           : <button className={`button staff-queue-open ${step.status === 'In Progress' ? 'staff-queue-open-progress' : step.status === 'Needs Redo' ? 'staff-queue-open-redo' : 'staff-queue-open-start'}`} type="button" onClick={() => openStep(step.id)}>
-                                            {step.status === 'In Progress' ? 'Continue step' : step.status === 'Needs Redo' ? 'Review redo' : 'Open step'}
+                                            {step.status === 'In Progress' ? (step.paused_at ? 'Resume work' : 'Continue step') : step.status === 'Needs Redo' ? 'Review redo' : 'Open step'}
                                           </button>}
                                       </td>
                                     </tr>
@@ -1266,14 +1432,14 @@ const [reportGenerated, setReportGenerated] = useState(false)
                               </tbody>
                             </table>
                           </div>
-                        ) : queue.length ? (
-                          <div className="surface-card staff-state-card">
+                        ) : queue.length || staffOrderRows.some(({ step }) => step.status === 'Completed') ? (
+                          <div className="surface-card staff-state-card staff-queue-empty">
                             <strong>No queue items match your search or department filter.</strong>
                             <span>Try a different search or clear the department filter.</span>
                             <button className="button button-secondary" type="button" onClick={() => { setQueueSearch(''); setDepartmentFilter('all') }}>Clear filters</button>
                           </div>
                         ) : (
-                          <div className="surface-card staff-state-card">
+                          <div className="surface-card staff-state-card staff-queue-empty">
                             <strong>Your queue is clear.</strong>
                             <span>New steps for your assigned departments will appear here automatically.</span>
                           </div>
@@ -1353,6 +1519,12 @@ const [reportGenerated, setReportGenerated] = useState(false)
                     {stepDetails.step.reject_reason && stepDetails.step.status === 'Needs Redo' && (
                       <div className="staff-redo-reason"><strong>Needs redo</strong><p>{stepDetails.step.reject_reason}</p></div>
                     )}
+                    {stepDetails.step.paused_at && (
+                      <div className="staff-redo-reason">
+                        <strong>Work paused</strong>
+                        <p>{stepDetails.step.pause_reason || 'Waiting on an operational dependency.'}</p>
+                      </div>
+                    )}
                   </section>
                   <section className="form-section staff-job-order-overview">
                     <h3>Job Order overview</h3>
@@ -1394,7 +1566,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                       </div>
                     </section>
                   )}
-                  {stepDetails.step.status === 'In Progress' && (
+                  {stepDetails.step.status === 'In Progress' && !stepDetails.step.paused_at && (
                     <section className="form-section">
                       <h3>2. Add proof and update</h3>
                       <label className="field file-field">
@@ -1424,13 +1596,40 @@ const [reportGenerated, setReportGenerated] = useState(false)
                       <p className="staff-update-help">Your photos and note will be sent together when you submit this step.</p>
                     </section>
                   )}
+                  {stepDetails.step.status === 'In Progress' && (
+                    <section className="form-section">
+                      {stepDetails.step.paused_at ? <>
+                        <h3>Resume active work</h3>
+                        <p className="staff-update-help">Waiting time is excluded from active processing duration until you resume.</p>
+                        <button className="button button-primary" type="button" onClick={handleResumeStep} disabled={actionPending || !staffData.profile.is_active}>
+                          {actionPending ? 'Resuming…' : 'Resume work'}
+                        </button>
+                      </> : <>
+                        <h3>Waiting on a dependency?</h3>
+                        <label className="field">
+                          <span className="field-label">Pause reason</span>
+                          <select value={pauseReason} onChange={(event) => setPauseReason(event.target.value)}>
+                            <option>Waiting for materials</option>
+                            <option>Waiting for another department</option>
+                            <option>Equipment or workspace unavailable</option>
+                            <option>Other operational delay</option>
+                          </select>
+                        </label>
+                        <button className="button" type="button" onClick={handlePauseStep} disabled={actionPending || !staffData.profile.is_active}>
+                          {actionPending ? 'Pausing…' : 'Pause work'}
+                        </button>
+                      </>}
+                    </section>
+                  )}
                   {actionError && <div className="staff-action-message is-error" role="alert">{actionError}</div>}
                   {actionMessage && <div className="staff-action-message" role="status">{actionMessage}</div>}
                 </div>
                 <footer className="modal-actions staff-step-actions">
                   <span className="staff-step-action-hint">
                     {stepDetails.step.status === 'In Progress'
-                      ? (selectedFiles.length > 0 || stepDetails.proofs.some((proof) => new Date(proof.uploaded_at) >= new Date(stepDetails.step.started_at)))
+                      ? stepDetails.step.paused_at
+                        ? 'Work is paused; resume before uploading proof or submitting.'
+                        : (selectedFiles.length > 0 || stepDetails.proofs.some((proof) => new Date(proof.uploaded_at) >= new Date(stepDetails.step.started_at)))
                         ? 'Ready to send your update to the Secretary.'
                         : 'Attach at least one proof photo before submitting.'
                       : 'Each step is checked against your department assignment.'}
@@ -1441,7 +1640,7 @@ const [reportGenerated, setReportGenerated] = useState(false)
                       {actionPending ? 'Starting…' : stepDetails.step.status === 'Needs Redo' ? 'Start redo work' : 'Start work'}
                     </button>
                   )}
-                  {stepDetails.step.status === 'In Progress' && (
+                  {stepDetails.step.status === 'In Progress' && !stepDetails.step.paused_at && (
                     <button
                       className="button button-primary"
                       type="button"
