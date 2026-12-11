@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/shared/dashboardData.test.js src/lib/workflowHandover.test.js src/lib/staffWorkload.test.js src/admin/departmentWorkload.test.js src/admin/accountabilityReports.test.js"
+    "test": "node --test src/shared/dashboardData.test.js src/shared/paymentStatus.test.js src/shared/orderPricing.test.js src/lib/workflowHandover.test.js src/lib/staffWorkload.test.js src/lib/staffDashboardMetrics.test.js src/admin/departmentWorkload.test.js src/admin/accountabilityReports.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

@@ -13,7 +13,6 @@ const ORDER_COLUMNS = [
   ['service', 'Service / item'],
   ['description', 'Description / notes'],
   ['dueDate', 'Due date'],
-  ['dueTime', 'Due time'],
   ['currentDepartment', 'Current department'],
   ['assignedDepartments', 'Department route'],
   ['assignedTo', 'Assigned staff'],

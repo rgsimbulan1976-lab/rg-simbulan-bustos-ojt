@@ -69,9 +69,6 @@ export function calculateDepartmentWorkload({ orders = [], steps = [], departmen
       completedOrders: departmentId === 'all'
         ? includedOrders.filter((order) => ['Completed', 'Done', 'Finished'].includes(order.status)).length
         : new Set(relevantSteps.filter((step) => step.status === 'Completed').map((step) => step.order_id)).size,
-      awaitingReviewOrders: new Set(relevantSteps
-        .filter((step) => step.status === 'Completed' && !step.approved_at)
-        .map((step) => step.order_id)).size,
       needsRedoOrders: redoOrderIds.size,
       overdueOrders: overdueOrderIds.size,
       unassignedTasks: relevantSteps.filter((step) => OPEN_STEP_STATUSES.has(step.status) && !step.assigned_staff_id).length,
@@ -81,8 +78,6 @@ export function calculateDepartmentWorkload({ orders = [], steps = [], departmen
       staff: [...item.staff.values()].sort((left, right) => left.name.localeCompare(right.name)),
     })).sort((left, right) => left.name.localeCompare(right.name)),
     delayedSteps: relevantSteps.filter((step) => OPEN_STEP_STATUSES.has(step.status) && overdueOrderIds.has(step.order_id))
-      .map((step) => ({ ...step, order: orderById.get(step.order_id) })),
-    reviewSteps: relevantSteps.filter((step) => step.status === 'Completed' && !step.approved_at)
       .map((step) => ({ ...step, order: orderById.get(step.order_id) })),
     scheduledOrders: includedOrders.map((order) => {
       const route = (stepsByOrderId.get(order.order_id) || []).sort((left, right) => left.sequence - right.sequence)

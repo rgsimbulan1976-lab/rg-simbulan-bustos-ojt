@@ -37,7 +37,7 @@ function createDemoData() {
     { user_id: 'demo-staff-1', display_name: 'Jamie Santos', email: 'jamie@example.test' },
     { user_id: 'demo-staff-2', display_name: 'Alex Rivera', email: 'alex@example.test' },
   ]
-  const approvedAt = new Date().toISOString()
+  const completedAt = new Date().toISOString()
   const departmentNameById = new Map(departments.map((department) => [department.id, department.name]))
   const staffNameById = new Map(staff.map((person) => [person.user_id, person.display_name]))
   const steps = [
@@ -45,9 +45,9 @@ function createDemoData() {
     { id: 'demo-step-2', order_id: 'demo-jo-1001', order_number: 'JO-2601', department_id: 'demo-lamination', sequence: 2, status: 'Locked', assigned_staff_id: null },
     { id: 'demo-step-3', order_id: 'demo-jo-1002', order_number: 'JO-2602', department_id: 'demo-lamination', sequence: 1, status: 'Needs Redo', assigned_staff_id: 'demo-staff-1' },
     { id: 'demo-step-4', order_id: 'demo-jo-1003', order_number: 'JO-2603', department_id: 'demo-assembly', sequence: 1, status: 'Pending', assigned_staff_id: null },
-    { id: 'demo-step-5', order_id: 'demo-jo-1004', order_number: 'JO-2604', department_id: 'demo-cnc', sequence: 1, status: 'Completed', approved_at: null, completed_at: approvedAt, assigned_staff_id: 'demo-staff-2' },
+    { id: 'demo-step-5', order_id: 'demo-jo-1004', order_number: 'JO-2604', department_id: 'demo-cnc', sequence: 1, status: 'Completed', completed_at: completedAt, assigned_staff_id: 'demo-staff-2' },
     { id: 'demo-step-6', order_id: 'demo-jo-1005', order_number: 'JO-2605', department_id: 'demo-assembly', sequence: 1, status: 'In Progress', assigned_staff_id: 'demo-staff-2' },
-    { id: 'demo-step-7', order_id: 'demo-jo-1006', order_number: 'JO-2606', department_id: 'demo-lamination', sequence: 1, status: 'Completed', approved_at: approvedAt, completed_at: approvedAt, assigned_staff_id: 'demo-staff-1' },
+    { id: 'demo-step-7', order_id: 'demo-jo-1006', order_number: 'JO-2606', department_id: 'demo-lamination', sequence: 1, status: 'Completed', completed_at: completedAt, assigned_staff_id: 'demo-staff-1' },
   ].map((step) => ({
     ...step,
     department_name: departmentNameById.get(step.department_id) || 'Department',
@@ -93,7 +93,7 @@ export default function DepartmentWorkloadDashboard({ onViewOrder, onEditOrder }
       try {
         const [ordersResult, stepsResult, departmentsResult, staffResult] = await Promise.all([
           supabase.from('job_orders').select('raw_data,job_order_number,status,due_date,created_on,completed_on,customer_name,service'),
-          supabase.from('order_steps').select('id,order_id,order_number,department_id,sequence,status,assigned_staff_id,approved_at,completed_at,updated_at'),
+          supabase.from('order_steps').select('id,order_id,order_number,department_id,sequence,status,assigned_staff_id,completed_at,updated_at'),
           supabase.from('departments').select('id,name,sort_order').eq('is_active', true).order('sort_order'),
           supabase.from('staff_profiles').select('user_id,display_name,email'),
         ])
@@ -151,7 +151,6 @@ export default function DepartmentWorkloadDashboard({ onViewOrder, onEditOrder }
   const tabs = [
     ['departments', 'Departments', workload.departments.length, false],
     ['overdue', 'Overdue', workload.delayedSteps.length, workload.delayedSteps.length > 0],
-    ['review', 'Quality review', workload.reviewSteps.length, false],
     ['schedule', 'Schedule', workload.scheduledOrders.length, false],
   ]
 
@@ -286,28 +285,6 @@ export default function DepartmentWorkloadDashboard({ onViewOrder, onEditOrder }
               })}</tbody>
             </table></div>
             : <p className="muted">No overdue production steps in the selected range.</p>}
-        </section>
-      )}
-
-      {activeTab === 'review' && (
-        <section className="surface-card department-workload-delays">
-          <header><h2>Waiting for quality review</h2><span>{workload.reviewSteps.length} steps</span></header>
-          {workload.reviewSteps.length
-            ? <div className="table-scroll"><table className="data-table">
-              <thead><tr><th>Job order</th><th>Department</th><th>Submitted by</th><th>Submitted</th><th /></tr></thead>
-              <tbody>{workload.reviewSteps.map((step) => {
-                const order = orderById.get(step.order_id)
-                const viewableOrder = toViewableOrder(order)
-                return <tr key={step.id}>
-                  <td>{order?.job_order_number || step.order_number || '—'}</td>
-                  <td>{step.department_name}</td>
-                  <td>{step.staff_name || 'Staff'}</td>
-                  <td>{step.completed_at ? new Date(step.completed_at).toLocaleString() : '—'}</td>
-                  <td><button className="link-button" type="button" disabled={showDemoData} onClick={() => viewableOrder && onViewOrder?.(viewableOrder)}>Review Job Order</button></td>
-                </tr>
-              })}</tbody>
-            </table></div>
-            : <p className="muted">No completed steps are waiting for review.</p>}
         </section>
       )}
 

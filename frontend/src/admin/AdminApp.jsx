@@ -5,16 +5,101 @@ import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
 import { fetchCloudWorkspace } from '../secretary/supabaseStore'
 import { StaffPage } from '../secretary/Dashboard'
 import BrandLoading from '../shared/BrandLoading'
+import AppAlert from '../shared/AppAlert'
 import AdminRecords from './AdminRecords.jsx'
 import '../secretary/dashboard.css'
 import './admin.css'
 
 const SESSION_KEY = 'rgSimbulanSecretarySession'
 const ADMIN_PAGE_KEY = 'rgSimbulanAdminPage'
-const ADMIN_PAGES = ['Dashboard', 'User Management', 'Job Orders', 'Customers', 'Reports', 'Department Workload', 'Staff / Assignments', 'System Settings']
+const ADMIN_PAGES = ['Dashboard', 'User Management', 'Job Orders', 'Customers', 'Reports', 'Notifications', 'Staff / Assignments', 'System Settings']
+
+function bellDismissalStorageKey(userId) {
+  return `rgSimbulanHiddenBellNotifications:${userId}`
+}
+
+function readStoredBellDismissals(userId) {
+  try {
+    const value = JSON.parse(localStorage.getItem(bellDismissalStorageKey(userId)) || '[]')
+    return new Set(Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function storeBellDismissals(userId, keys) {
+  localStorage.setItem(bellDismissalStorageKey(userId), JSON.stringify([...keys]))
+}
 
 function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function AdminNotificationsPage({ notifications, orderAlerts, error, loading, onMarkRead, onMarkAllRead, onOpenOrders }) {
+  const [filter, setFilter] = useState('all')
+  const entries = [
+    ...notifications.map((notification) => ({
+      id: notification.id,
+      key: `notification:${notification.id}`,
+      kind: 'workflow',
+      message: notification.message,
+      category: /assign/i.test(notification.message) ? 'Assignment' : /job order|step|completed|started|redo|approved/i.test(notification.message) ? 'Job order' : 'System',
+      detail: notification.order_id ? `Job Order update · ${new Date(notification.created_at).toLocaleString()}` : `System update · ${new Date(notification.created_at).toLocaleString()}`,
+      createdAt: notification.created_at,
+      isRead: notification.is_read,
+      notification,
+    })),
+    ...orderAlerts.map(({ order, alert, key }) => ({
+      id: key,
+      key: `order-alert:${key}`,
+      kind: 'order',
+      message: alert,
+      category: 'Job Order',
+      detail: `${order.number || 'Job Order'} · ${order.customerName || 'Customer not specified'}`,
+      createdAt: order.dueDate ? `${order.dueDate}T00:00:00` : '',
+      isRead: false,
+      order,
+      alert,
+      alertKey: key,
+    })),
+  ].sort((left, right) => new Date(right.createdAt || 0).getTime() - new Date(left.createdAt || 0).getTime())
+  const unreadCount = entries.filter((entry) => !entry.isRead).length
+  const visibleEntries = filter === 'unread' ? entries.filter((entry) => !entry.isRead) : entries
+
+  return <div className="page-content admin-page secretary-notifications-page">
+    <header className="admin-header">
+      <div><span className="admin-eyebrow">UPDATES</span><h1>Notifications</h1><p>Staff updates and Job Orders that need attention.</p></div>
+      <span className="count-chip">{unreadCount} unread</span>
+    </header>
+    {error && <div className="admin-notice error" role="alert">{error}</div>}
+    <section className="surface-card admin-notifications-list" aria-label="All notifications">
+      <div className="notification-center-toolbar">
+        <div className="notification-center-filters" role="group" aria-label="Filter notifications">
+          <button className={filter === 'all' ? 'is-selected' : ''} type="button" onClick={() => setFilter('all')}>All <b>{entries.length}</b></button>
+          <button className={filter === 'unread' ? 'is-selected' : ''} type="button" onClick={() => setFilter('unread')}>Unread <b>{unreadCount}</b></button>
+        </div>
+        <button className="button button-secondary" type="button" onClick={onMarkAllRead} disabled={!notifications.some((notification) => !notification.is_read)}>Mark all as read</button>
+      </div>
+      {loading ? <div className="admin-notification-empty" role="status">Loading notifications…</div> : visibleEntries.length ? <div className="notification-page-list">
+        {visibleEntries.map((entry) => <article className={`notification-page-item notification-page-item--${entry.kind} ${entry.isRead ? 'is-read' : 'is-unread'}`} key={entry.key}>
+          <span className="notification-page-indicator" aria-hidden="true" />
+          <div className="notification-page-copy">
+            <strong>{entry.message}</strong>
+            <div className="notification-page-meta"><span>{entry.category}</span><time>{entry.createdAt ? new Date(entry.createdAt).toLocaleString() : 'Recently'}</time></div>
+            <span>{entry.detail}</span>
+          </div>
+          <div className="notification-page-actions">
+            {entry.kind === 'workflow' ? <>
+              <button className="button button-small" type="button" onClick={() => { onOpenOrders(); if (!entry.isRead) void onMarkRead(entry.id) }}>View Job Orders</button>
+              {!entry.isRead && <button className="notification-page-dismiss" type="button" onClick={() => void onMarkRead(entry.id)}>Mark as read</button>}
+            </> : <>
+              <button className="button button-small" type="button" onClick={onOpenOrders}>View orders</button>
+            </>}
+          </div>
+        </article>)}
+      </div> : <div className="admin-notification-empty"><strong>{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</strong><p>New Staff updates and Job Order alerts will appear here.</p></div>}
+    </section>
+  </div>
 }
 
 function Icon({ name }) {
@@ -24,6 +109,7 @@ function Icon({ name }) {
     orders: <><path d="M8 5H5.5v15h13V5H16M9 4h6v3H9zM8.5 11h7M8.5 15h7" /></>,
     customers: <><circle cx="12" cy="7.5" r="3.25" /><path d="M5 20v-1a7 7 0 0 1 14 0v1z" /></>,
     reports: <><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></>,
+    notifications: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1l2-1.6-2-3.4-2.5 1a7 7 0 0 0-1.7-1L14.4 3h-4l-.4 3a7 7 0 0 0-1.7 1l-2.5-1-2 3.4 2 1.6a7 7 0 0 0 0 2l-2 1.6 2 3.4 2.5-1a7 7 0 0 0 1.7 1l.4 3h4l.4-3a7 7 0 0 0 1.7-1l2.5 1 2-3.4-2-1.6a7 7 0 0 0 .1-1Z" /></>,
     logout: <><path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10" /></>,
   }
@@ -76,9 +162,12 @@ export default function AdminApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [authReady, setAuthReady] = useState(false)
   const [adminName, setAdminName] = useState('Administrator')
+  const [adminUserId, setAdminUserId] = useState('')
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
-  const [dismissedNotificationKeys, setDismissedNotificationKeys] = useState(() => new Set())
+  const [adminNotifications, setAdminNotifications] = useState([])
+  const [adminNotificationError, setAdminNotificationError] = useState('')
+  const [hiddenBellNotificationKeys, setHiddenBellNotificationKeys] = useState(() => new Set())
   const [notificationWorkspace, setNotificationWorkspace] = useState(null)
   const [notificationWorkspaceError, setNotificationWorkspaceError] = useState('')
   const [page, setPage] = useState(() => {
@@ -98,7 +187,6 @@ export default function AdminApp() {
   const [savedSnapshot, setSavedSnapshot] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmAction, setConfirmAction] = useState(null)
-  const [handover, setHandover] = useState(null)
   const [secretaryHandover, setSecretaryHandover] = useState(null)
   const [reactivation, setReactivation] = useState(null)
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
@@ -134,6 +222,8 @@ export default function AdminApp() {
       if (!active) return
       const candidateName = profile?.display_name || user.user_metadata?.display_name || user.user_metadata?.full_name
       setAdminName(candidateName && candidateName !== 'Administrator' ? candidateName : user.email?.split('@')[0] || 'Account')
+      setAdminUserId(user.id)
+
       setAuthReady(true)
     }
     verify()
@@ -145,8 +235,35 @@ export default function AdminApp() {
   }, [darkMode])
 
   useEffect(() => {
+    if (!authReady || !adminUserId) return undefined
+    let active = true
+
+    async function loadBellDismissals() {
+      const storedKeys = readStoredBellDismissals(adminUserId)
+      setHiddenBellNotificationKeys(storedKeys)
+
+      const { data, error } = await supabase
+        .from('notification_dismissals')
+        .select('dismissal_key')
+        .eq('user_id', adminUserId)
+
+      if (!active) return
+      if (error) return
+      setHiddenBellNotificationKeys((current) => {
+        const keys = new Set([...current, ...(data || []).map(({ dismissal_key: key }) => key)])
+        storeBellDismissals(adminUserId, keys)
+        return keys
+      })
+    }
+
+    void loadBellDismissals()
+    return () => { active = false }
+  }, [authReady, adminUserId])
+
+  useEffect(() => {
     sessionStorage.setItem(ADMIN_PAGE_KEY, page)
   }, [page])
+
 
   async function refresh() {
     setLoading(true)
@@ -215,6 +332,60 @@ export default function AdminApp() {
     return () => { active = false }
   }, [authReady])
 
+  useEffect(() => {
+    if (!authReady || !adminUserId) return undefined
+    let active = true
+    const loadNotifications = async () => {
+      try {
+        const { data: dashboardData, error } = await supabase
+          .rpc('get_admin_dashboard_data', { p_user_id: adminUserId })
+        if (error) throw error
+        if (dashboardData && dashboardData.length > 0) {
+          setAdminNotifications(dashboardData[0].recent_notifications || [])
+        } else {
+          setAdminNotifications([])
+        }
+        setAdminNotificationError('')
+      } catch (rpcError) {
+        if (!active) return
+        // Fallback: query notifications table directly if RPC fails
+        try {
+          const { data: notifications, error: fallbackError } = await supabase
+            .from('notifications')
+            .select('id, message, order_id, order_step_id, is_read, created_at')
+            .eq('user_id', adminUserId)
+            .order('created_at', { ascending: false })
+            .limit(50)
+          if (fallbackError) throw fallbackError
+          setAdminNotifications(notifications || [])
+          setAdminNotificationError('')
+        } catch (fallbackError) {
+          if (!active) return
+          setAdminNotificationError(fallbackError instanceof Error ? fallbackError.message : 'Unable to load Admin notifications.')
+        }
+      }
+    }
+
+    void loadNotifications()
+    const channel = supabase.channel(`admin-notifications-${adminUserId}-${crypto.randomUUID()}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'notifications',
+        filter: `user_id=eq.${adminUserId}`,
+      }, () => { void loadNotifications() })
+      .subscribe((status) => {
+        if (active && ['CHANNEL_ERROR', 'TIMED_OUT'].includes(status)) {
+          setAdminNotificationError('Live Admin notifications are unavailable. Refresh to try again.')
+        }
+      })
+
+    return () => {
+      active = false
+      void supabase.removeChannel(channel)
+    }
+  }, [authReady, adminUserId])
+
   const handleWorkspaceChange = useCallback((workspace) => {
     setNotificationWorkspace(workspace)
     setNotificationWorkspaceError('')
@@ -270,7 +441,59 @@ export default function AdminApp() {
         : !order.assignedTo ? 'Needs assignment' : 'Due soon'
     return { order, alert, key: `${order.id}:${alert}` }
   }), [notificationOrders])
-  const visibleNotificationItems = notificationItems.filter(({ key }) => !dismissedNotificationKeys.has(key))
+  const unreadAdminNotifications = adminNotifications.filter((notification) => !notification.is_read)
+  const visibleBellAdminNotifications = unreadAdminNotifications.filter(({ id }) => !hiddenBellNotificationKeys.has(`notification:${id}`))
+  const visibleNotificationItems = notificationItems.filter(({ key }) => !hiddenBellNotificationKeys.has(key))
+
+  async function hideBellNotification(key) {
+    setHiddenBellNotificationKeys((current) => {
+      const next = new Set(current).add(key)
+      storeBellDismissals(adminUserId, next)
+      return next
+    })
+
+    const { data: ownerId, error: ownerError } = await supabase.rpc('current_app_workspace_owner_id')
+    if (ownerError || !ownerId) return
+
+    const { error } = await supabase
+      .from('notification_dismissals')
+      .upsert({ owner_id: ownerId, user_id: adminUserId, dismissal_key: key }, { onConflict: 'user_id,dismissal_key' })
+
+    if (error) return
+  }
+
+  async function markAdminNotificationRead(notificationId) {
+    setAdminNotificationError('')
+    const { error } = await supabase.from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId)
+      .eq('user_id', adminUserId)
+      .eq('is_read', false)
+    if (error) {
+      setAdminNotificationError(error.message || 'Unable to mark this notification as read.')
+      return
+    }
+    setAdminNotifications((current) => current.map((notification) => (
+      notification.id === notificationId ? { ...notification, is_read: true } : notification
+    )))
+  }
+
+  async function markAllAdminNotificationsRead() {
+    setAdminNotificationError('')
+    const { data, error } = await supabase.from('notifications')
+      .update({ is_read: true })
+      .eq('user_id', adminUserId)
+      .eq('is_read', false)
+      .select('id')
+    if (error) {
+      setAdminNotificationError(error.message || 'Unable to mark notifications as read.')
+      return
+    }
+    const readIds = new Set((data || []).map(({ id }) => id))
+    setAdminNotifications((current) => current.map((notification) => (
+      readIds.has(notification.id) ? { ...notification, is_read: true } : notification
+    )))
+  }
 
   function openCreate() {
     const next = { displayName: '', email: '', password: '', role: 'Secretary', isActive: true, departmentIds: [] }
@@ -314,7 +537,7 @@ export default function AdminApp() {
       setReactivation({
         account,
         preview: result.preview,
-        departmentIds: result.preview.previousDepartmentIds || [],
+        departmentIds: [],
       })
     } catch (error) {
       setNoticeType('error')
@@ -343,48 +566,6 @@ export default function AdminApp() {
     } catch (error) {
       setNoticeType('error')
       setNotice(error instanceof Error ? error.message : 'Unable to reactivate the staff account.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function openHandover(account) {
-    setSaving(true)
-    try {
-      const result = await invoke('preview_staff_handover', { staffId: account.id })
-      setHandover({
-        account,
-        preview: result.preview,
-        replacementStaffId: '',
-        confirming: false,
-      })
-    } catch (error) {
-      setNoticeType('error')
-      setNotice(error instanceof Error ? error.message : 'Unable to prepare the staff handover.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function completeHandover() {
-    if (!handover?.replacementStaffId) {
-      setNoticeType('error')
-      setNotice('Choose a replacement staff member before continuing.')
-      return
-    }
-    setSaving(true)
-    try {
-      const result = await invoke('handover_staff', {
-        previousStaffId: handover.account.id,
-        replacementStaffId: handover.replacementStaffId,
-      })
-      setNoticeType('success')
-      setNotice(`Handover complete: ${result.handover?.transferred_count || 0} job order${result.handover?.transferred_count === 1 ? '' : 's'} transferred.`)
-      setHandover(null)
-      await refresh()
-    } catch (error) {
-      setNoticeType('error')
-      setNotice(error instanceof Error ? error.message : 'Unable to complete the staff handover.')
     } finally {
       setSaving(false)
     }
@@ -500,6 +681,8 @@ export default function AdminApp() {
             ? result.needsDepartment
               ? 'Account activated. Assign a department before the staff member can receive production work.'
               : 'Account activated. The user can sign in again.'
+            : account.role === 'staff'
+              ? 'Staff account deactivated. Department responsibilities were released.'
             : 'Account status updated.')
       setNoticeType('success')
       setConfirmAction(null)
@@ -522,6 +705,7 @@ export default function AdminApp() {
 
   return (
     <div className={`dashboard-shell admin-shell ${mobileNavOpen ? 'mobile-nav-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} data-theme={darkMode ? 'dark' : 'light'}>
+      <AppAlert message={notice || adminNotificationError || notificationWorkspaceError} tone={noticeType === 'error' || adminNotificationError || notificationWorkspaceError ? 'error' : 'success'} onClose={() => { if (notice) setNotice(''); else if (adminNotificationError) setAdminNotificationError(''); else setNotificationWorkspaceError('') }} />
       {mobileNavOpen && <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
       <aside className="app-sidebar">
         <a className="brand-lockup" href="#dashboard" onClick={(event) => { event.preventDefault(); setPage('Dashboard') }}>
@@ -543,13 +727,13 @@ export default function AdminApp() {
             ['Dashboard', 'dashboard'],
             ['User Management', 'users'],
             ['Job Orders', 'orders'],
+            ['Notifications', 'notifications'],
             ['Customers', 'customers'],
             ['Reports', 'reports'],
-            ['Department Workload', 'orders'],
             ['Staff / Assignments', 'users'],
           ].map(([label, icon]) => (
             <button type="button" key={label} className={`nav-link ${page === label ? 'nav-active' : ''}`} onClick={() => { setPage(label); setMobileNavOpen(false) }}>
-              <Icon name={icon} /><span>{label}</span>
+              <Icon name={icon} /><span>{label}</span>{label === 'Notifications' && unreadAdminNotifications.length > 0 && <b>{Math.min(unreadAdminNotifications.length, 99)}</b>}
             </button>
           ))}
         </nav>
@@ -567,26 +751,53 @@ export default function AdminApp() {
               <button
                 className="top-icon-button notification-button"
                 type="button"
-                aria-label={`${visibleNotificationItems.length} order notifications`}
+                aria-label={`${visibleBellAdminNotifications.length + visibleNotificationItems.length} notifications`}
                 aria-expanded={notificationOpen}
                 onClick={() => setNotificationOpen((open) => !open)}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
-                {visibleNotificationItems.length > 0 && <i>{Math.min(visibleNotificationItems.length, 9)}</i>}
+                {visibleBellAdminNotifications.length + visibleNotificationItems.length > 0 && <i>{Math.min(visibleBellAdminNotifications.length + visibleNotificationItems.length, 9)}</i>}
               </button>
               {notificationOpen && <div className="popover notification-popover">
                 <strong>Notifications</strong>
-                <small>{notificationWorkspaceError || (notificationWorkspace ? `${visibleNotificationItems.length} order alerts need attention` : 'Loading order alerts...')}</small>
+                <small>{adminNotificationError || notificationWorkspaceError || `${visibleBellAdminNotifications.length + visibleNotificationItems.length} notifications`}</small>
+                {/* Unread notifications from the unified dashboard data source */}
+                {visibleBellAdminNotifications.slice(0, 5).map((notification) => (
+                  <div className="notification-entry" key={notification.id}>
+                    <button className="notification-item-open" type="button" onClick={() => {
+                      setPage('Notifications')
+                      setNotificationOpen(false)
+                      void markAdminNotificationRead(notification.id)
+                    }}>
+                      <span className="notification-dot" /><span className="notification-item-copy">{notification.message}<small>{notification.order_id ? `Job Order · ${new Date(notification.created_at).toLocaleString()}` : `System update · ${new Date(notification.created_at).toLocaleString()}`}</small></span>
+                    </button>
+                    <button className="notification-dismiss" type="button" aria-label={`Hide ${notification.message} from the notification bell`} onClick={() => { void hideBellNotification(`notification:${notification.id}`) }}>×</button>
+                  </div>
+                ))}
+                {/* Legacy duplicate records are intentionally omitted here. */}
+                {[].map((notification) => (
+                  <div className="notification-entry" key={notification.id}>
+                    <button className="notification-item-open" type="button" onClick={() => {
+                      setPage('Notifications')
+                      setNotificationOpen(false)
+                      void markAdminNotificationRead(notification.id)
+                    }}>
+                      <span className="notification-dot" /><span className="notification-item-copy">{notification.message}<small>{notification.order_id ? `Job Order · ${new Date(notification.created_at).toLocaleString()}` : `System update · ${new Date(notification.created_at).toLocaleString()}`}</small></span>
+                    </button>
+                  </div>
+                ))}
+                {/* Order deadline alerts alongside unified notifications */}
                 {visibleNotificationItems.slice(0, 5).map(({ order, alert, key }) => {
                   const label = order.number || 'Job order'
                   return <div className="notification-entry" key={key}>
                     <button className="notification-item-open" type="button" onClick={() => { setPage('Job Orders'); setNotificationOpen(false) }}>
                       <span className="notification-dot" /><span className="notification-item-copy">{alert}<small>{label} · {order.customerName || 'Customer not set'}</small></span>
                     </button>
-                    <button className="notification-dismiss" type="button" aria-label={`Dismiss ${alert.toLowerCase()} alert for ${label}`} onClick={() => setDismissedNotificationKeys((current) => new Set(current).add(key))}>×</button>
+                    <button className="notification-dismiss" type="button" aria-label={`Dismiss ${alert.toLowerCase()} alert for ${label}`} onClick={() => { void hideBellNotification(key) }}>×</button>
                   </div>
                 })}
-                {notificationWorkspace && !notificationWorkspaceError && !visibleNotificationItems.length && <p>You're all caught up.</p>}
+                <button className="notification-view-all" type="button" onClick={() => { setPage('Notifications'); setNotificationOpen(false) }}>View all notifications</button>
+                {!adminNotificationError && !notificationWorkspaceError && visibleBellAdminNotifications.length === 0 && visibleNotificationItems.length === 0 && <p>You're all caught up.</p>}
               </div>}
             </div>
             <div className="popover-anchor">
@@ -624,7 +835,6 @@ export default function AdminApp() {
               <div><span className="admin-eyebrow">ADMINISTRATION</span><h1>User management</h1><p>Create and manage Secretary and Staff system accounts.</p></div>
             </header>
 
-            {notice && <div className={`admin-notice ${noticeType}`} role="status">{notice}<button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
 
             <section className="admin-metrics" aria-label="Account summary">
               <article>
@@ -672,7 +882,7 @@ export default function AdminApp() {
                             <summary className="admin-action-trigger">Actions<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
                             <div className="admin-action-menu-list">
                               <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); openEdit(account) }}><UserActionIcon name="edit" />Edit</button>
-                              {account.role === 'staff' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openHandover(account) }}><UserActionIcon name="inactive" />Resign &amp; hand over</button>}
+                              {account.role === 'staff' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void runAction('set_user_active', account, { isActive: false }) }}><UserActionIcon name="inactive" />Deactivate account</button>}
                               {account.role === 'secretary' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openSecretaryHandover(account) }}><UserActionIcon name="inactive" />Resign &amp; hand over</button>}
                               {account.accountStatus !== 'active' && account.role === 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openReactivation(account) }}><UserActionIcon name="active" />Reactivate staff</button>}
                               {account.accountStatus !== 'active' && account.role !== 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'active', account }) }}><UserActionIcon name="active" />Activate account</button>}
@@ -688,7 +898,17 @@ export default function AdminApp() {
               )}
             </section>
           </div>
-        ) : ['Dashboard', 'Job Orders', 'Customers', 'Reports', 'Department Workload'].includes(page) ? (
+        ) : page === 'Notifications' ? (
+          <AdminNotificationsPage
+            notifications={adminNotifications}
+            orderAlerts={notificationItems}
+            error={adminNotificationError || notificationWorkspaceError}
+            loading={!adminNotifications.length && !adminNotificationError && !notificationWorkspace && !notificationWorkspaceError}
+            onMarkRead={markAdminNotificationRead}
+            onMarkAllRead={markAllAdminNotificationsRead}
+            onOpenOrders={() => setPage('Job Orders')}
+          />
+        ) : ['Dashboard', 'Job Orders', 'Customers', 'Reports'].includes(page) ? (
           <AdminRecords
             page={page}
             accounts={accounts}
@@ -698,7 +918,7 @@ export default function AdminApp() {
           />
         ) : page === 'Staff / Assignments' ? (
           notificationWorkspace
-            ? <div className="page-content"><StaffPage workspace={notificationWorkspace} /></div>
+            ? <div className="page-content"><StaffPage workspace={notificationWorkspace} role="admin" /></div>
             : <div className="page-content admin-page"><header className="admin-header"><div><span className="admin-eyebrow">TEAM</span><h1>Staff & assignments</h1><p>Workload and open assignments by team member.</p></div></header><section className="admin-panel admin-placeholder">{notificationWorkspaceError || 'Loading staff assignments...'}</section></div>
         ) : (
           <div className="page-content admin-page"><header className="admin-header"><div><span className="admin-eyebrow">ADMINISTRATION</span><h1>{page}</h1><p>Manage system-wide administration preferences.</p></div></header><section className="admin-panel admin-placeholder"><p>System settings are available here for future configuration.</p></section></div>
@@ -764,7 +984,7 @@ export default function AdminApp() {
 
       {reactivation && (
         <div className="modal-backdrop">
-          <section className="admin-modal handover-modal" role="dialog" aria-modal="true" aria-labelledby="reactivation-title">
+          <section className="admin-modal handover-modal reactivation-modal" role="dialog" aria-modal="true" aria-labelledby="reactivation-title">
             <div className="modal-header">
               <div><span>STAFF REACTIVATION</span><h2 id="reactivation-title">Review return to work</h2></div>
               <button type="button" aria-label="Close" disabled={saving} onClick={() => setReactivation(null)}>×</button>
@@ -779,7 +999,7 @@ export default function AdminApp() {
               <div role="group" aria-label="Staff departments">
                 {reactivation.preview.departments.map((department) => {
                   const checked = reactivation.departmentIds.includes(department.id)
-                  const disabled = department.occupied && !checked
+                  const disabled = department.occupied
                   return (
                     <label className={`department-option ${checked ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''}`} key={department.id}>
                       <input
@@ -807,31 +1027,6 @@ export default function AdminApp() {
             </div>
           </section>
         </div>
-      )}
-
-      {handover && (
-        <div className="modal-backdrop" role="presentation">
-          <section className="admin-modal handover-modal" role="dialog" aria-modal="true" aria-labelledby="handover-title">
-            <div className="modal-header"><div><span>STAFF OFFBOARDING</span><h2 id="handover-title">Resign &amp; hand over work</h2></div><button type="button" aria-label="Close" disabled={saving} onClick={() => setHandover(null)}>×</button></div>
-            <div className="handover-summary">
-              <div><small>Previous staff</small><strong>{handover.preview.previousStaff.name}</strong></div>
-              <div><small>Affected departments</small><strong>{handover.preview.departments.join(', ') || 'None'}</strong></div>
-              <div><small>To transfer</small><strong>{handover.preview.steps.length} job order{handover.preview.steps.length === 1 ? '' : 's'}</strong></div>
-              <div><small>Completed excluded</small><strong>{handover.preview.completedExcludedCount}</strong></div>
-            </div>
-            <div className="admin-form-grid handover-fields"><label><span>Replacement staff</span><select value={handover.replacementStaffId} onChange={(event) => setHandover((current) => ({ ...current, replacementStaffId: event.target.value }))}><option value="">Select replacement</option>{handover.preview.replacements.map((staff) => <option key={staff.id} value={staff.id}>{staff.name}</option>)}</select></label></div>
-            <div className="handover-counts"><span>{handover.preview.pendingCount} Pending</span><span>{handover.preview.inProgressCount} In Progress</span><span>{handover.preview.needsRedoCount || 0} Needs Redo</span></div>
-            <div className="admin-table-wrap handover-table-wrap"><table className="admin-table"><thead><tr><th>Job order</th><th>Customer</th><th>Department</th><th>Status</th><th>Previous staff</th><th>New staff</th></tr></thead><tbody>{handover.preview.steps.length ? handover.preview.steps.map((step) => {
-              const replacement = handover.preview.replacements.find((staff) => staff.id === handover.replacementStaffId)
-              return <tr key={step.id}><td>{step.orderNumber || '—'}</td><td>{step.customer}</td><td>{step.department}</td><td>{step.status}</td><td>{handover.preview.previousStaff.name}</td><td>{replacement?.name || 'Not selected'}</td></tr>
-            }) : <tr><td colSpan="6">No Pending or In Progress job orders are assigned to this staff member.</td></tr>}</tbody></table></div>
-            <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setHandover(null)}>Cancel</button><button type="button" className="admin-primary" disabled={saving || !handover.replacementStaffId} onClick={() => setHandover((current) => ({ ...current, confirming: true }))}>Review transfer</button></div>
-          </section>
-        </div>
-      )}
-
-      {handover?.confirming && (
-        <div className="modal-backdrop"><section className="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="handover-confirm-title"><h2 id="handover-confirm-title">Confirm staff handover?</h2><p>Pending, In Progress, and Needs Redo work will move. Completed work and its history will remain unchanged under {handover.preview.previousStaff.name}. Existing proofs and rejection reasons are preserved.</p><div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setHandover((current) => ({ ...current, confirming: false }))}>Back</button><button type="button" className="admin-primary" disabled={saving} onClick={completeHandover}>{saving ? 'Transferring…' : 'Confirm transfer'}</button></div></section></div>
       )}
 
       {secretaryHandover && (

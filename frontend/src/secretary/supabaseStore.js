@@ -63,7 +63,11 @@ export async function saveCloudWorkspace(workspace) {
   if (authError) throw authError
   if (!user) return false
   if (getUserAppRole(user) === 'staff') {
-    throw getWorkspaceRpcError({ code: '42501' }, user, 'save Secretary workspace data')
+    // A Staff sign-in uses the same Supabase browser session as an already-open
+    // Secretary tab. Move the stale tab out of the Secretary workspace before
+    // it can show a misleading save failure or create an unsaved Job Order.
+    if (typeof window !== 'undefined') window.location.replace('/src/staff/index.html')
+    return false
   }
   const ownerId = await getSharedWorkspaceOwnerId()
 
@@ -147,7 +151,7 @@ export async function fetchSecretaryOrderProgress(orderId) {
   const ownerId = await getSharedWorkspaceOwnerId()
   const { data: steps, error: stepsError } = await supabase
     .from('order_steps')
-    .select('id,department_id,sequence,status,note,updated_at,started_at,completed_at,assigned_staff_id,reject_reason,approved_at,reviewed_by,reviewed_at,review_outcome')
+    .select('id,department_id,sequence,status,updated_at,started_at,completed_at,assigned_staff_id,started_by,completed_by')
     .eq('owner_id', ownerId)
     .eq('order_id', orderId)
     .order('sequence')
@@ -156,11 +160,11 @@ export async function fetchSecretaryOrderProgress(orderId) {
 
   const stepIds = steps.map((step) => step.id)
   const departmentIds = [...new Set(steps.map((step) => step.department_id))]
-  const staffIds = [...new Set(steps.map((step) => step.assigned_staff_id).filter(Boolean))]
+  const staffIds = [...new Set(steps.flatMap((step) => [step.assigned_staff_id, step.started_by, step.completed_by]).filter(Boolean))]
   const [departmentsResult, proofsResult, staffResult] = await Promise.all([
     supabase.from('departments').select('id,name').in('id', departmentIds),
     supabase.from('proofs')
-      .select('id,order_step_id,file_path,note,uploaded_at')
+      .select('id,order_step_id,file_path,uploaded_at')
       .eq('owner_id', ownerId)
       .in('order_step_id', stepIds)
       .order('uploaded_at'),
@@ -186,11 +190,11 @@ export async function fetchSecretaryOrderProgress(orderId) {
     proofs.push({ ...proof, signedUrl: data.signedUrl })
     proofsByStepId.set(proof.order_step_id, proofs)
   }
-
   return steps.map((step) => ({
     ...step,
     department: departmentById.get(step.department_id) || '',
     assignedStaffName: staffNameById.get(step.assigned_staff_id) || '',
+    handledStaffName: staffNameById.get(step.completed_by) || staffNameById.get(step.assigned_staff_id) || '',
     proofs: proofsByStepId.get(step.id) || [],
   }))
 }
@@ -200,7 +204,7 @@ export async function fetchOrderStepAssignmentHistory(orderId) {
   const ownerId = await getSharedWorkspaceOwnerId()
   const { data: history, error } = await supabase
     .from('order_step_assignment_history')
-    .select('id,order_number,order_step_id,department_id,previous_staff_id,previous_staff_name,new_staff_id,new_staff_name,previous_status,current_status,reason,changed_by,changed_at')
+    .select('id,order_number,order_step_id,department_id,previous_staff_id,previous_staff_name,new_staff_id,new_staff_name,previous_status,current_status,reason,changed_at')
     .eq('owner_id', ownerId)
     .eq('order_id', orderId)
     .order('changed_at', { ascending: false })
@@ -208,27 +212,15 @@ export async function fetchOrderStepAssignmentHistory(orderId) {
   if (!history?.length) return []
 
   const departmentIds = [...new Set(history.map((entry) => entry.department_id).filter(Boolean))]
-  const administratorIds = [...new Set(history.map((entry) => entry.changed_by).filter(Boolean))]
-  const [departmentsResult, administratorsResult] = await Promise.all([
-    departmentIds.length
-      ? supabase.from('departments').select('id,name').in('id', departmentIds)
-      : Promise.resolve({ data: [], error: null }),
-    administratorIds.length
-      ? supabase.from('app_accounts').select('user_id,display_name,email').in('user_id', administratorIds)
-      : Promise.resolve({ data: [], error: null }),
-  ])
-  const queryError = departmentsResult.error || administratorsResult.error
-  if (queryError) throw queryError
-  const departmentNames = new Map((departmentsResult.data || []).map((department) => [department.id, department.name]))
-  const administratorNames = new Map((administratorsResult.data || []).map((account) => [
-    account.user_id,
-    account.display_name || account.email || 'Administrator',
-  ]))
+  const { data: departments, error: departmentsError } = await (departmentIds.length
+    ? supabase.from('departments').select('id,name').in('id', departmentIds)
+    : Promise.resolve({ data: [], error: null }))
+  if (departmentsError) throw departmentsError
+  const departmentNames = new Map((departments || []).map((department) => [department.id, department.name]))
 
   return history.map((entry) => ({
     ...entry,
     department_name: departmentNames.get(entry.department_id) || 'Department',
-    changed_by_name: administratorNames.get(entry.changed_by) || 'Administrator',
   }))
 }
 
@@ -237,7 +229,7 @@ export async function fetchSecretaryOrderStepStates(orderIds) {
   const ownerId = await getSharedWorkspaceOwnerId()
   const { data: steps, error: stepsError } = await supabase
     .from('order_steps')
-    .select('order_id,department_id,sequence,status')
+    .select('id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_by,completed_by,started_at,completed_at')
     .eq('owner_id', ownerId)
     .in('order_id', orderIds)
     .order('sequence')
@@ -247,15 +239,16 @@ export async function fetchSecretaryOrderStepStates(orderIds) {
   const departmentIds = [...new Set(steps.map((step) => step.department_id))]
   const { data: departments, error: departmentsError } = await supabase
     .from('departments')
-    .select('id,name')
+    .select('id,name,sort_order')
     .in('id', departmentIds)
   if (departmentsError) throw departmentsError
 
-  const departmentById = new Map((departments || []).map((department) => [department.id, department.name]))
+  const departmentById = new Map((departments || []).map((department) => [department.id, department]))
   return steps.map((step) => ({
     ...step,
-    department: departmentById.get(step.department_id) || '',
-  }))
+    department: departmentById.get(step.department_id)?.name || '',
+    departmentSortOrder: departmentById.get(step.department_id)?.sort_order ?? Number.MAX_SAFE_INTEGER,
+  })).sort((left, right) => left.departmentSortOrder - right.departmentSortOrder || left.sequence - right.sequence)
 }
 
 export async function subscribeToSecretaryOrderProgress(onChange, onError) {

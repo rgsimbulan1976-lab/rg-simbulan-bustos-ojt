@@ -1,4 +1,4 @@
--- Run after 026_phase3_accountability_reporting.sql.
+-- Run after 030_auto_advance_completed_order_steps.sql.
 -- Adds a guarded, administrator-only permanent deletion flow for Secretary accounts.
 
 alter table public.proofs
@@ -417,3 +417,5 @@ $$;
 
 revoke all on function public.permanently_delete_secretary_account(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.permanently_delete_secretary_account(uuid, uuid) to service_role;
+
+notify pgrst, 'reload schema';

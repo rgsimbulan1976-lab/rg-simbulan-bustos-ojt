@@ -4,7 +4,6 @@ const CURRENT_WORKLOAD_FIELDS = [
   'paused_assignments',
   'needs_redo_assignments',
   'overdue_assignments',
-  'awaiting_review_assignments',
 ]
 
 function numberValue(value) {

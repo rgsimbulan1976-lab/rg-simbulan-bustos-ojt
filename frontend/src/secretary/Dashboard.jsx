@@ -28,7 +28,10 @@ import {
 import { fetchStaffDirectory } from '../lib/staffStore'
 import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
 import { supabase } from '../lib/supabase'
+import { calculateOrderPricing } from '../shared/orderPricing'
+import { addOrderPayment, getPaymentStatus } from '../shared/paymentStatus'
 import BrandLoading from '../shared/BrandLoading'
+import AppAlert from '../shared/AppAlert'
 import './dashboard.css'
 
 const SESSION_KEY = 'rgSimbulanSecretarySession'
@@ -39,12 +42,14 @@ const NAV_ITEMS = [
   ['Customers', <svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.25" /><path d="M5 20v-1a7 7 0 0 1 14 0v1z" /></svg>],
   ['Schedule / Calendar', <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01" /></svg>],
   ['Staff / Assignments', <svg viewBox="0 0 24 24"><circle cx="8.5" cy="8" r="2.75" /><circle cx="16.5" cy="9" r="2.25" /><path d="M3.5 19v-1a5 5 0 0 1 10 0v1zM14.5 14a4.5 4.5 0 0 1 6 4v1h-5" /></svg>],
-  ['Payments / Invoices', <svg viewBox="0 0 24 24"><path d="M5 3.5h14v17l-3.5-2-3.5 2-3.5-2L5 20.5zM8.5 9h7M8.5 13h7M8.5 16.5h4" /></svg>],
+  ['Notifications', <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>],
   ['Reports', <svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></svg>],
 ]
 const SECRETARY_PAGES = [...NAV_ITEMS.map(([label]) => label).filter((label) => label !== 'Create Order'), 'Settings']
 const PIPELINE = ['New', 'Pending', 'Confirmed', 'In Progress', 'Quality Check', 'Ready for Delivery', 'Completed']
+const JOB_ORDER_FILTER_STATUSES = ORDER_STATUSES.filter((status) => !['New', 'Confirmed', 'Quality Check', 'On Hold'].includes(status))
 const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'GCash', 'Card', 'Cheque']
+const DISCOUNT_PERCENTAGES = [0, 10, 30, 50, 80]
 const UNIT_OPTIONS = ['GAL', 'GALS', 'LM', 'LOT', 'LOTS', 'PAIR', 'PAIRS', 'PANEL', 'PANELS', 'PC', 'PCS', 'SET', 'SETS', 'SQM']
 const ASSIGNMENT_DEPARTMENTS = ['LAMINATION', 'CNC', 'MILLING', 'ASSEMBLY', 'FINISHING', 'UPHOLSTERY', 'METALWORK', 'GLASSWORK', 'STONEWORK']
 const REPORT_COLUMNS = [
@@ -172,17 +177,17 @@ const blankOrder = (orders, settings) => ({
   description: '',
   quantity: 1,
   unit: '',
-  lineItems: [{ quantity: 1, unit: '', item: '', unitPrice: 0 }],
+  lineItems: [{ quantity: 1, unit: '', item: '', unitPrice: '' }],
   price: 0,
   discount: 0,
+  discountPercent: 0,
   priority: 'Normal',
   dueDate: todayISO(),
-  dueTime: '16:00',
   assignedTo: '',
   assignedDepartments: [],
   status: 'New',
   paymentStatus: 'Unpaid',
-  deposit: 0,
+  deposit: '',
   paymentMethod: '',
   files: [],
   notes: [],
@@ -210,8 +215,12 @@ const reconcileCustomersWithOrders = (workspace) => {
   const customerByKey = new Map(customers.map((customer) => [customerLookupKey(customer), customer]).filter(([key]) => key))
 
   const orders = (workspace.orders || []).map((order, index) => {
+    const orderWithPaymentStatus = {
+      ...order,
+      paymentStatus: getPaymentStatus(order.total, order.deposit),
+    }
     const name = String(order.customerName || '').trim()
-    if (!name) return order
+    if (!name) return orderWithPaymentStatus
 
     const key = customerLookupKey({ name, email: order.customerEmail })
     let customer = customerById.get(order.customerId) || customerByKey.get(key)
@@ -241,7 +250,9 @@ const reconcileCustomersWithOrders = (workspace) => {
     customerById.set(customer.id, customer)
     const customerKey = customerLookupKey(customer)
     if (customerKey) customerByKey.set(customerKey, customer)
-    return order.customerId === customer.id ? order : { ...order, customerId: customer.id }
+    return order.customerId === customer.id
+      ? orderWithPaymentStatus
+      : { ...orderWithPaymentStatus, customerId: customer.id }
   })
 
   return { ...workspace, customers, orders }
@@ -284,7 +295,8 @@ const getOrderFormValues = (order, workspace) => {
     description: order.description || '',
     price: order.price ?? 0,
     discount: order.discount ?? 0,
-    deposit: order.deposit ?? 0,
+    discountPercent: order.discountPercent ?? (Number(order.discount) > 0 ? '' : 0),
+    deposit: Number(order.deposit) > 0 ? order.deposit : '',
     materialPov: order.materialPov || {},
     assignedDepartments: Array.isArray(order.assignedDepartments) ? order.assignedDepartments : [],
   }
@@ -312,7 +324,7 @@ const isValidGmailAddress = (value) => {
   return validUsername && validTag && extraTags.length === 0
 }
 
-const normalizeAmountInput = (value) => value.replace(/^0+(?=\d)/, '')
+const normalizeWholePesoInput = (value) => (String(value).match(/^\d+/)?.[0] || '').replace(/^0+/, '')
 
 function Icon({ children, className = '' }) {
   return <span aria-hidden="true" className={`icon ${className}`}>{children}</span>
@@ -322,10 +334,40 @@ function Avatar({ name, color = 'green' }) {
   return <span className={`avatar avatar-${color}`}>{initials(name)}</span>
 }
 
-function StatusBadge({ order }) {
-  const overdue = isOverdue(order)
-  const label = overdue ? 'Overdue' : order.isDraft ? 'Draft' : order.status === 'Completed' ? 'Finished' : order.status
-  return <AnalyticsStatusBadge status={overdue ? 'Overdue' : order.isDraft ? 'Draft' : order.status || 'New'} label={label || 'New'} />
+function getRouteStatus(order, steps = []) {
+  if (!steps.length) return order.status || 'Pending'
+  if (steps.every((step) => step.status === 'Completed')) return 'Ready for Delivery'
+  const hasAcceptedStep = steps.some((step) => step.assigned_staff_id || step.started_by || step.completed_by || !['Pending', 'Locked'].includes(step.status))
+  return hasAcceptedStep ? 'In Progress' : 'Pending'
+}
+
+function StatusBadge({ order, workflowStatus = order.status }) {
+  const overdue = isOverdue({ ...order, status: workflowStatus })
+  const label = overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus
+  return <AnalyticsStatusBadge status={overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus || 'New'} label={label || 'New'} />
+}
+
+function CurrentDepartmentProgress({ order, steps = [] }) {
+  const savedDepartments = [...new Set((order.assignedDepartments || []).filter(Boolean))]
+  const orderedLiveSteps = [...steps].sort((left, right) => left.sequence - right.sequence)
+  const liveStepByDepartment = new Map(orderedLiveSteps.map((step) => [step.department.trim().toUpperCase(), step]))
+  const routeDepartments = savedDepartments.length
+    ? savedDepartments
+    : orderedLiveSteps.map((step) => step.department)
+  const missingLiveDepartments = orderedLiveSteps.filter((step) => !routeDepartments.some((department) => department.trim().toUpperCase() === step.department.trim().toUpperCase()))
+  const liveSteps = [...routeDepartments.map((department) => (
+    liveStepByDepartment.get(department.trim().toUpperCase()) || {
+      department,
+      status: (order.completedDepartments || []).includes(department) || order.status === 'Completed' ? 'Completed' : department === order.currentDepartment ? 'In Progress' : 'Pending',
+    }
+  )), ...missingLiveDepartments]
+  const activeStep = liveSteps.find((step) => !['Completed', 'Locked'].includes(step.status))
+  const department = activeStep?.department || order.currentDepartment || liveSteps.at(-1)?.department
+  if (!department) return <span className="muted">Not routed</span>
+  return <span className="current-department-progress"><span>{department}</span><span className="department-step-dots" aria-label={`Department route: ${liveSteps.map((step) => step.department).join(', ')}`}>{liveSteps.map((step, index) => {
+    const state = step.status === 'Completed' ? 'is-completed' : step === activeStep ? 'is-current' : 'is-upcoming'
+    return <i key={step.id || `${step.department}-${index}`} className={state} title={step.department} aria-label={`${step.department}: ${state === 'is-completed' ? 'completed' : state === 'is-current' ? 'current department' : 'upcoming'}`} tabIndex="0" />
+  })}</span></span>
 }
 
 function EmptyState({ title, message }) {
@@ -344,7 +386,7 @@ function iconText(name) { return name }
 
 function MetricCard({ title, value, note, icon, tone, onClick, active }) {
   return (
-    <button className={`metric-card ${active ? 'metric-active' : ''}`} onClick={onClick} type="button">
+    <button className={`metric-card metric-card-${tone} ${active ? 'metric-active' : ''}`} onClick={onClick} type="button">
       <span className={`metric-icon metric-${tone}`}><MetricIcon name={icon} /></span>
       <span className="metric-copy"><span>{title}</span><strong>{value}</strong><small>{note}</small></span>
       <span className="metric-arrow">↗</span>
@@ -353,18 +395,7 @@ function MetricCard({ title, value, note, icon, tone, onClick, active }) {
 }
 
 function DepartmentProofModal({ department, images, onClose }) {
-  return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="proof-modal-title"><header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header>{images.length ? <div className="proof-image-grid">{images.map((image, index) => <img key={`${department}-${index}`} src={image} alt={`${department} completion proof ${index + 1}`} />)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}</section></div>
-}
-
-function DepartmentReviewProofModal({ department, images, note = '', review, onClose }) {
-  return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="review-proof-modal-title">
-      <header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="review-proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header>
-      {images.length ? <div className="proof-image-grid">{images.map((image, index) => <img key={`${department}-${index}`} src={image} alt={`${department} completion proof ${index + 1}`} />)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}
-      {note && <section className="proof-staff-note"><h3>Staff note</h3><p>{note}</p></section>}
-      {review && <section className="proof-review"><h3>Quality review</h3>{review.error && <p className="proof-review-error" role="alert">{review.error}</p>}{review.isRejecting ? <><label><span>Rejection reason</span><textarea rows="3" maxLength="2000" value={review.reason} onChange={(event) => review.onReasonChange(event.target.value)} /></label><div className="proof-review-actions"><button type="button" disabled={review.isSaving} onClick={review.onConfirmReject}>{review.isSaving ? 'Saving…' : 'Confirm rejection'}</button><button type="button" disabled={review.isSaving} onClick={review.onCancelReject}>Cancel</button></div></> : <div className="proof-review-actions"><button type="button" disabled={review.isSaving} onClick={review.onApprove}>{review.isSaving ? 'Saving…' : 'Approve work'}</button><button type="button" disabled={review.isSaving} onClick={review.onReject}>Reject for redo</button></div>}</section>}
-    </section>
-  </div>
+  return <div className="modal-backdrop proof-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="proof-modal" role="dialog" aria-modal="true" aria-labelledby="proof-modal-title"><header><div><p className="eyebrow">COMPLETION PROOF</p><h2 id="proof-modal-title">{department}</h2></div><button className="icon-button close-button" type="button" aria-label="Close proof images" onClick={onClose}>×</button></header><div className="proof-modal-body">{images.length ? <div className="proof-image-grid">{images.map((image, index) => <a key={`${department}-${index}`} href={image} target="_blank" rel="noreferrer"><img src={image} alt={`${department} completion proof ${index + 1}`} /><span>Open image {index + 1}</span></a>)}</div> : <p className="proof-empty">No proof images have been uploaded for this department.</p>}</div></section></div>
 }
 
 function DepartmentProgressView({ form, orderId, role }) {
@@ -374,11 +405,6 @@ function DepartmentProgressView({ form, orderId, role }) {
   const [error, setError] = useState('')
   const [historyError, setHistoryError] = useState('')
   const [now, setNow] = useState(() => Date.now())
-  const [refreshKey, setRefreshKey] = useState(0)
-  const [reviewError, setReviewError] = useState('')
-  const [reviewingStepId, setReviewingStepId] = useState('')
-  const [rejectionStepId, setRejectionStepId] = useState('')
-  const [rejectionReason, setRejectionReason] = useState('')
   const [proofStep, setProofStep] = useState(null)
 
   useEffect(() => {
@@ -446,38 +472,7 @@ function DepartmentProgressView({ form, orderId, role }) {
       active = false
       unsubscribe()
     }
-  }, [orderId, refreshKey, role])
-
-  async function reviewStep(step, outcome) {
-    if (!supabase) {
-      setReviewError('Supabase is not configured.')
-      return false
-    }
-    if (outcome === 'rejected' && !rejectionReason.trim()) {
-      setReviewError('Enter a reason before rejecting this work.')
-      return false
-    }
-    setReviewingStepId(step.id)
-    setReviewError('')
-    try {
-      const { error: rpcError } = await supabase.rpc(
-        outcome === 'approved' ? 'approve_order_step' : 'reject_order_step',
-        outcome === 'approved'
-          ? { p_step_id: step.id }
-          : { p_step_id: step.id, p_reason: rejectionReason.trim() },
-      )
-      if (rpcError) throw rpcError
-      setRejectionStepId('')
-      setRejectionReason('')
-      setRefreshKey((current) => current + 1)
-      return true
-    } catch (saveError) {
-      setReviewError(saveError instanceof Error ? saveError.message : 'Unable to save quality review.')
-      return false
-    } finally {
-      setReviewingStepId('')
-    }
-  }
+  }, [orderId, role])
 
   const stepByDepartment = new Map(steps.map((step) => [step.department.trim().toLowerCase(), step]))
   const routeDepartments = (form.assignedDepartments || []).length
@@ -492,21 +487,19 @@ function DepartmentProgressView({ form, orderId, role }) {
     {routeDepartments.length > 0 && <div className="department-progress-list">{routeDepartments.map((department, index) => {
       const step = stepByDepartment.get(department.trim().toLowerCase())
       const legacyCompleted = (form.completedDepartments || []).includes(department)
-      const completed = step ? step.status === 'Completed' && Boolean(step.approved_at) : legacyCompleted
-      const awaitingReview = step?.status === 'Completed' && !step.approved_at
+      const completed = step ? step.status === 'Completed' : legacyCompleted
       const isCurrent = step
         ? ['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
         : form.currentDepartment === department
       const statusLabel = step
-        ? step.status === 'Completed' && !step.approved_at ? 'Waiting for quality review'
-          : ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Approved', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
+        ? ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Completed', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
         : completed ? 'Completed' : isCurrent ? 'Waiting to start' : 'Upcoming step'
       const images = step
         ? step.proofs.map((proof) => proof.signedUrl)
         : (form.departmentProofs || {})[department] || []
       const startedAt = step ? parseTimestamp(step.started_at) : 0
       const completedAt = step ? parseTimestamp(step.completed_at || step.updated_at) : 0
-      const assignee = step?.assignedStaffName || ''
+      const assignee = step?.handledStaffName || step?.assignedStaffName || ''
       let detail = ''
       if (step?.status === 'In Progress') {
         detail = [
@@ -526,66 +519,43 @@ function DepartmentProgressView({ form, orderId, role }) {
         detail = assignee ? `${assignee} · assigned, not started` : 'Waiting for staff to start'
       }
 
-      return <article className={`department-progress-card ${completed ? 'is-completed' : awaitingReview ? 'is-review' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
+      return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
         <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span>
         <div>
           <strong>{department}</strong>
           <div className="department-progress-meta">
             <small>{statusLabel}</small>
-            {images.length > 0 && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); setProofStep({ department, images, step }) }}>View photos ({images.length})</a>}
+            {images.length > 0 && <a className="department-progress-view-link" href="#proof-images" onClick={(event) => { event.preventDefault(); setProofStep({ department, images }) }}>View photos ({images.length})</a>}
           </div>
           {detail && <small className="department-progress-timing">{detail}</small>}
-          {step?.reject_reason && <small className="department-progress-redo">Redo reason: {step.reject_reason}</small>}
-          {step?.note && <small className="department-progress-note">{step.note}</small>}
-          {['admin', 'secretary'].includes(role) && step?.status === 'Completed' && !step.approved_at && (
-            <div className="quality-review-actions">
-              {rejectionStepId === step.id ? <>
-                <label><span>Rejection reason</span><textarea rows="2" maxLength="2000" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} /></label>
-                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => void reviewStep(step, 'rejected')}>{reviewingStepId === step.id ? 'Saving…' : 'Confirm rejection'}</button>
-                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => { setRejectionStepId(''); setRejectionReason(''); setReviewError('') }}>Cancel</button>
-              </> : <>
-                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => void reviewStep(step, 'approved')}>{reviewingStepId === step.id ? 'Saving…' : 'Approve work'}</button>
-                <button type="button" disabled={Boolean(reviewingStepId)} onClick={() => { setRejectionStepId(step.id); setReviewError('') }}>Reject for redo</button>
-              </>}
-            </div>
-          )}
         </div>
       </article>
     })}</div>}
-    {proofStep && <DepartmentReviewProofModal
-      department={proofStep.department}
-      images={proofStep.images}
-      note={proofStep.step?.note}
-      onClose={() => { setProofStep(null); setRejectionStepId(''); setRejectionReason(''); setReviewError('') }}
-      review={['admin', 'secretary'].includes(role) && proofStep.step?.status === 'Completed' && !proofStep.step.approved_at ? {
-        error: reviewError,
-        isRejecting: rejectionStepId === proofStep.step.id,
-        reason: rejectionReason,
-        isSaving: reviewingStepId === proofStep.step.id,
-        onReasonChange: setRejectionReason,
-        onApprove: async () => { if (await reviewStep(proofStep.step, 'approved')) setProofStep(null) },
-        onReject: () => { setRejectionStepId(proofStep.step.id); setReviewError('') },
-        onConfirmReject: async () => { if (await reviewStep(proofStep.step, 'rejected')) setProofStep(null) },
-        onCancelReject: () => { setRejectionStepId(''); setRejectionReason(''); setReviewError('') },
-      } : null}
-    />}
+    {proofStep && <DepartmentProofModal department={proofStep.department} images={proofStep.images} onClose={() => setProofStep(null)} />}
     {role === 'admin' && <section className="department-progress-history">
-      <header><h3>Assignment history</h3><p>Append-only history for recorded assignment changes.</p></header>
+      <header><h3>Assignment history</h3><p>Assignment changes with each department step’s current status.</p></header>
       {historyError && <p className="department-progress-history-error" role="alert">{historyError}</p>}
       {!historyError && loading && <p role="status">Loading assignment history…</p>}
       {!historyError && !loading && assignmentHistory.length > 0
         ? <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Step</th><th>Department</th><th>Previous staff</th><th>New staff</th><th>Status</th><th>Reason</th><th>Changed at</th><th>Administrator</th></tr></thead>
-          <tbody>{assignmentHistory.map((entry) => <tr key={entry.id}>
+          <thead><tr><th>Step</th><th>Department</th><th>Previous staff</th><th>New staff</th><th>Current status</th><th>Reason</th><th>Changed at</th></tr></thead>
+          <tbody>{assignmentHistory.map((entry) => {
+            const currentStep = steps.find((step) => step.id === entry.order_step_id)
+            const previousStep = currentStep ? steps.reduce((previous, step) => (
+              step.sequence < currentStep.sequence && (!previous || step.sequence > previous.sequence) ? step : previous
+            ), null) : null
+            const previousStaffName = entry.previous_staff_name
+              || (previousStep?.status === 'Completed' ? previousStep.handledStaffName : '')
+            return <tr key={entry.id}>
             <td>{entry.order_number || orderId}</td>
             <td>{entry.department_name}</td>
-            <td>{entry.previous_staff_name || 'Unassigned'}</td>
+            <td>{previousStaffName || '—'}</td>
             <td>{entry.new_staff_name || 'Unassigned'}</td>
-            <td>{entry.previous_status || '—'} → {entry.current_status || '—'}</td>
+            <td>{currentStep?.status || entry.current_status || '—'}</td>
             <td>{entry.reason}</td>
             <td>{new Date(entry.changed_at).toLocaleString()}</td>
-            <td>{entry.changed_by_name}</td>
-          </tr>)}</tbody>
+          </tr>
+          })}</tbody>
         </table></div>
         : !historyError && !loading && <p className="muted">No assignment history has been recorded for this Job Order yet. Legacy assignments cannot be reconstructed if they were not logged.</p>}
     </section>}
@@ -887,7 +857,17 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
   </div>
 }
 
-function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpdateOrders, initialSearch = '' }) {
+function OrderOverviewIcon({ type }) {
+  const icons = {
+    total: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></>,
+    progress: <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></>,
+    overdue: <><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2M12 17h.01" /></>,
+    completed: <><circle cx="12" cy="12" r="8" /><path d="m8.5 12 2.3 2.3 4.8-5" /></>,
+  }
+  return <span className="order-overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{icons[type]}</svg></span>
+}
+
+export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpdateOrders, initialSearch = '', showCreateAction = true }) {
   const [query, setQuery] = useState(initialSearch)
   const [statusFilter, setStatusFilter] = useState('All statuses')
   const [paymentFilter, setPaymentFilter] = useState('All payments')
@@ -904,21 +884,114 @@ function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpda
   const [selected, setSelected] = useState([])
   const filterMenuRef = useRef(null)
   const pageSize = 10
+  const orderIdsKey = JSON.stringify(workspace.orders.map((order) => order.id).filter(Boolean).sort())
+  const [workflowState, setWorkflowState] = useState({ orderIdsKey: '', steps: [] })
+  const [activeStaff, setActiveStaff] = useState([])
+  const [staffLookupError, setStaffLookupError] = useState('')
+  const staffOptions = useMemo(() => {
+    const byId = new Map(workspace.staff.map((person) => [person.id, person]))
+    activeStaff.forEach((person) => byId.set(person.id, person))
+    return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name))
+  }, [activeStaff, workspace.staff])
+  const stepsByOrderId = useMemo(() => {
+    const grouped = new Map()
+    if (workflowState.orderIdsKey !== orderIdsKey) return grouped
+    workflowState.steps.forEach((step) => grouped.set(step.order_id, [...(grouped.get(step.order_id) || []), step]))
+    return grouped
+  }, [orderIdsKey, workflowState])
   const filtered = workspace.orders.filter((order) => {
     const searchText = `${order.number} ${order.customerName} ${order.service}`.toLowerCase()
+    const assignedToStaff = staffFilter === 'All staff' || order.assignedTo === staffFilter
+      || (stepsByOrderId.get(order.id) || []).some((step) => (
+        step.assigned_staff_id === staffFilter || step.started_by === staffFilter || step.completed_by === staffFilter
+      ))
     return searchText.includes(query.toLowerCase())
       && (statusFilter === 'All statuses' || order.status === statusFilter || (statusFilter === 'Overdue' && isOverdue(order)))
       && (paymentFilter === 'All payments' || order.paymentStatus === paymentFilter)
-      && (staffFilter === 'All staff' || order.assignedTo === staffFilter)
+      && assignedToStaff
       && (customerFilter === 'All customers' || order.customerId === customerFilter)
       && (!fromDate || order.dueDate >= fromDate)
       && (!toDate || order.dueDate <= toDate)
   }).sort((a, b) => compareOrders(a, b, sortBy))
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const pageOrders = filtered.slice((page - 1) * pageSize, page * pageSize)
+  const orderOverview = useMemo(() => {
+    const orders = workspace.orders.filter((order) => !order.isDraft)
+    return {
+      total: orders.length,
+      inProgress: orders.filter((order) => order.status === 'In Progress').length,
+      overdue: orders.filter(isOverdue).length,
+      completed: orders.filter((order) => order.status === 'Completed').length,
+    }
+  }, [workspace.orders])
 
   useEffect(() => { setPage(1) }, [query, statusFilter, paymentFilter, staffFilter, customerFilter, fromDate, toDate])
   useEffect(() => { setQuery(initialSearch) }, [initialSearch])
+  useEffect(() => {
+    if (!cloudEnabled() || !supabase) return undefined
+    let active = true
+    const loadStaff = async () => {
+      try {
+        const { data, error } = await supabase.from('staff_profiles')
+          .select('user_id,display_name,email')
+          .eq('is_active', true)
+          .order('display_name')
+        if (error) throw error
+        if (!active) return
+        setActiveStaff((data || []).map((person) => ({
+          id: person.user_id,
+          name: person.display_name || person.email || 'Staff',
+        })))
+        setStaffLookupError('')
+      } catch {
+        if (!active) return
+        setStaffLookupError('Unable to refresh the staff list.')
+      }
+    }
+    void loadStaff()
+    return () => { active = false }
+  }, [isFilterMenuOpen])
+  useEffect(() => {
+    const orderIds = JSON.parse(orderIdsKey)
+    let active = true
+    let requestId = 0
+    let unsubscribe = () => {}
+    const refreshWorkflow = async () => {
+      const currentRequestId = ++requestId
+      try {
+        const steps = await fetchSecretaryOrderStepStates(orderIds)
+        if (active && currentRequestId === requestId) setWorkflowState({ orderIdsKey, steps })
+      } catch {
+        if (active && currentRequestId === requestId) {
+          setWorkflowState((current) => current.orderIdsKey === orderIdsKey ? current : { orderIdsKey, steps: [] })
+        }
+      }
+    }
+    setWorkflowState({ orderIdsKey: '', steps: [] })
+    void refreshWorkflow()
+    subscribeToSecretaryOrderProgress(() => { void refreshWorkflow() }).then((stop) => {
+      if (active) unsubscribe = stop
+      else stop()
+    }).catch(() => {})
+    const refreshOnPageReturn = () => {
+      if (document.visibilityState === 'visible') void refreshWorkflow()
+    }
+    const refreshInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshWorkflow()
+    }, 15000)
+    document.addEventListener('visibilitychange', refreshOnPageReturn)
+    window.addEventListener('focus', refreshOnPageReturn)
+    window.addEventListener('pageshow', refreshOnPageReturn)
+    return () => {
+      active = false
+      requestId += 1
+      window.clearInterval(refreshInterval)
+      document.removeEventListener('visibilitychange', refreshOnPageReturn)
+      window.removeEventListener('focus', refreshOnPageReturn)
+      window.removeEventListener('pageshow', refreshOnPageReturn)
+      unsubscribe()
+    }
+  }, [orderIdsKey])
   useEffect(() => {
     if (!isFilterMenuOpen) return undefined
     const closeMenu = (event) => {
@@ -966,25 +1039,48 @@ function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpda
   }
   return (
     <div className="content-page">
-      <PageHeader eyebrow="ORDER MANAGEMENT" title="Job orders" action={<button className="button button-primary" onClick={() => onEditOrder(null)}>＋ Create order</button>} />
+      <PageHeader eyebrow="ORDER MANAGEMENT" title="Job orders" />
+      <section className="order-overview-grid" aria-label="Job order overview">
+        <article className="order-overview-card total"><OrderOverviewIcon type="total" /><span>Total job orders</span><strong>{orderOverview.total}</strong><small>All recorded orders</small></article>
+        <article className="order-overview-card progress"><OrderOverviewIcon type="progress" /><span>In progress</span><strong>{orderOverview.inProgress}</strong><small>Currently in production</small></article>
+        <article className="order-overview-card attention"><OrderOverviewIcon type="overdue" /><span>Overdue</span><strong>{orderOverview.overdue}</strong><small>Past their due date</small></article>
+        <article className="order-overview-card completed"><OrderOverviewIcon type="completed" /><span>Completed</span><strong>{orderOverview.completed}</strong><small>Finished job orders</small></article>
+      </section>
       <section className="surface-card orders-page-card">
-        <div className="filter-toolbar">
+        <div className={`filter-toolbar orders-filter-toolbar ${showCreateAction ? 'has-create-action' : ''}`}>
           <label className="search-field"><span>⌕</span><input aria-label="Search job orders" placeholder="Search order, customer or service" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           <div className="order-sort-menu" ref={filterMenuRef}>
             <button className="order-sort-trigger" type="button" aria-expanded={isFilterMenuOpen} aria-controls="secretary-order-sort-panel" onClick={() => isFilterMenuOpen ? setIsFilterMenuOpen(false) : openFilterMenu()}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg><span>Sort &amp; filter</span><svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg></button>
             {isFilterMenuOpen && <div className="order-sort-panel" id="secretary-order-sort-panel">
               <label>Sort by<select aria-label="Sort orders" value={draftFilters.sortBy} onChange={(event) => setDraftFilters((current) => ({ ...current, sortBy: event.target.value }))}><option value="dueDate">Due date</option><option value="createdAt">Created</option><option value="number">Order number</option><option value="status">Status</option></select></label>
-              <label>Status<select aria-label="Filter by status" value={draftFilters.status} onChange={(event) => setDraftFilters((current) => ({ ...current, status: event.target.value }))}><option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select></label>
+              <label>Status<select aria-label="Filter by status" value={draftFilters.status} onChange={(event) => setDraftFilters((current) => ({ ...current, status: event.target.value }))}><option>All statuses</option>{JOB_ORDER_FILTER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select></label>
               <label>Payment<select aria-label="Filter by payment" value={draftFilters.payment} onChange={(event) => setDraftFilters((current) => ({ ...current, payment: event.target.value }))}><option>All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label>
-              <label>Staff<select aria-label="Filter by staff" value={draftFilters.staff} onChange={(event) => setDraftFilters((current) => ({ ...current, staff: event.target.value }))}><option>All staff</option>{workspace.staff.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</select></label>
+              <label>Staff<select aria-label="Filter by staff" value={draftFilters.staff} onChange={(event) => setDraftFilters((current) => ({ ...current, staff: event.target.value }))}><option>All staff</option>{staffOptions.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</select>{staffLookupError && <small role="alert">{staffLookupError}</small>}</label>
               <DateRangePicker fromDate={draftFilters.fromDate} toDate={draftFilters.toDate} formatDate={formatDate} onChange={(nextFromDate, nextToDate) => setDraftFilters((current) => ({ ...current, fromDate: nextFromDate, toDate: nextToDate }))} />
               <div className="order-sort-actions"><button className="button button-quiet" type="button" onClick={resetFilters}>Reset</button><button className="button button-primary" type="button" onClick={applyFilters}>Apply</button></div>
             </div>}
           </div>
+          {showCreateAction && <button className="button button-primary orders-create-action" type="button" onClick={() => onEditOrder(null)}>＋ Create order</button>}
         </div>
         <div className="table-scroll">
           <table className="data-table orders-table"><thead><tr><th><input type="checkbox" aria-label="Select all orders on page" checked={pageOrders.length > 0 && pageOrders.every((order) => selected.includes(order.id))} onChange={(event) => setSelected(event.target.checked ? [...new Set([...selected, ...pageOrders.map((order) => order.id)])] : selected.filter((id) => !pageOrders.some((order) => order.id === id)))} /></th><th>Order #</th><th>Customer</th><th>Service / Job</th><th>Created</th><th>Due date</th><th>Current department</th><th>Status</th><th>Payment</th><th>Total</th><th>Actions</th></tr></thead>
-            <tbody>{pageOrders.map((order) => <tr key={order.id}><td><input type="checkbox" aria-label={`Select ${order.number}`} checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)} /></td><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button></td><td>{order.customerName}</td><td>{order.service}</td><td>{formatDate(order.createdAt)}</td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td><td>{order.currentDepartment || <span className="muted">Not routed</span>}</td><td><StatusBadge order={order} /></td><td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td><td>{formatMoney(order.total)}</td><td><OrderActionMenu onView={() => onOpenOrder(order)} onEdit={() => onEditOrder(order)} onCancel={() => cancelOrder(order)} canCancel={!['Completed', 'Cancelled'].includes(order.status)} /></td></tr>)}
+            <tbody>{pageOrders.map((order) => {
+              const workflowLoaded = workflowState.orderIdsKey === orderIdsKey
+              const steps = workflowLoaded ? (stepsByOrderId.get(order.id) || []) : []
+              return <tr key={order.id}>
+                <td><input type="checkbox" aria-label={`Select ${order.number}`} checked={selected.includes(order.id)} onChange={() => toggleOne(order.id)} /></td>
+                <td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button></td>
+                <td>{order.customerName}</td>
+                <td>{order.service}</td>
+                <td>{formatDate(order.createdAt)}</td>
+                <td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td>
+                <td>{workflowLoaded ? <CurrentDepartmentProgress order={order} steps={steps} /> : <span className="muted">Loading...</span>}</td>
+                <td>{workflowLoaded ? <StatusBadge order={order} workflowStatus={getRouteStatus(order, steps)} /> : <span className="muted">Loading...</span>}</td>
+                <td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td>
+                <td>{formatMoney(order.total)}</td>
+                <td><OrderActionMenu onView={() => onOpenOrder(order)} onEdit={() => onEditOrder(order)} onCancel={() => cancelOrder(order)} canCancel={!['Completed', 'Cancelled'].includes(order.status)} /></td>
+              </tr>
+            })}
               {!pageOrders.length && <tr><td colSpan="11"><EmptyState title="No orders match these filters" message="Try clearing some filters or create a new order." /></td></tr>}
             </tbody>
           </table>
@@ -1029,14 +1125,14 @@ function CustomerPage({ workspace }) {
   return <div className="content-page">
     <PageHeader eyebrow="RELATIONSHIPS" title="Customers" subtitle="Manage customer contacts and their job-order status." action={<span className="count-chip">{workspace.customers.length} customers</span>} />
     <div className="customer-filter-bar" role="tablist" aria-label="Customer status filters">{totals.map(([status, total]) => <button key={status} className={customerFilter === status ? 'is-active' : ''} type="button" role="tab" aria-selected={customerFilter === status} onClick={() => setCustomerFilter(status)}>{status}<b>{total}</b></button>)}</div>
-    <div className={`customer-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>{visibleCustomers.map((customer) => {
+    <div className={`customer-grid customer-profile-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>{visibleCustomers.map((customer) => {
       const customerOrders = workspace.orders.filter((order) => order.customerId === customer.id && !order.isDraft)
       const status = statusFor(customer)
-      return <article className="surface-card customer-card" key={customer.id}>
-        <div className="customer-card-header"><Avatar name={customer.name} /><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></div>
+      return <article className="surface-card customer-card staff-card" key={customer.id}>
+        <div className="customer-card-header staff-card-header"><Avatar name={customer.name} /><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></div>
         <h3>{customer.name}</h3><p>{customer.email || '—'}</p><p>{customer.phone || '—'}</p><small>{customer.address || '—'}</small>
         <div className="customer-card-foot"><span>{customerOrders.length} orders</span><b>{formatMoney(customerOrders.reduce((sum, order) => sum + Number(order.total || 0), 0))}</b></div>
-        <button className="button button-small customer-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
+        <button className="button button-small customer-card-open staff-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
       </article>
     })}{!visibleCustomers.length && <EmptyState title={`No ${customerFilter.toLowerCase()} customers`} message="Try another customer status." />}</div>
   </div>
@@ -1187,10 +1283,47 @@ function CustomerDetailPage({ customer, orders, status, workspace, onBack }) {
 function CustomerOrderViewModal({ order, customer, onClose }) {
   const lineItems = Array.isArray(order.lineItems) && order.lineItems.length ? order.lineItems : [{ quantity: order.quantity || 1, unit: order.unit || '—', item: order.service || '—', price: order.price || 0 }]
   const material = order.materialPov || {}
-  return <div className="modal-backdrop customer-order-view-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="order-modal customer-order-view-modal" role="dialog" aria-modal="true" aria-labelledby="customer-order-view-title"><header className="modal-header"><div><p className="eyebrow">JOB ORDER DETAILS</p><h2 id="customer-order-view-title">{order.number || 'Job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order details" onClick={onClose}>×</button></header><div className="customer-order-view-content"><section className="view-order-section"><h3>Customer & job</h3><div className="view-order-grid"><div><span>Customer name</span><strong>{order.customerName || customer.name || '—'}</strong></div><div><span>Job / service</span><strong>{order.service || '—'}</strong></div><div><span>Phone</span><strong>{order.customerPhone || customer.phone || '—'}</strong></div><div><span>Email</span><strong>{order.customerEmail || customer.email || '—'}</strong></div><div className="view-order-full"><span>Address</span><strong>{order.customerAddress || customer.address || '—'}</strong></div><div className="view-order-full"><span>Description / notes</span><strong>{order.description || 'No description provided.'}</strong></div></div></section><section className="view-order-section"><h3>Items</h3><div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const unitPrice = Number(item.unitPrice ?? item.price ?? order.price ?? 0); return <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(unitPrice)}</td><td>{formatMoney((Number(item.quantity) || 0) * unitPrice)}</td></tr> })}</tbody></table></div></section><section className="view-order-section"><h3>Schedule & payment</h3><div className="view-order-grid"><div><span>Due date</span><strong>{order.dueDate ? formatDate(order.dueDate) : '—'}</strong></div><div><span>Due time</span><strong>{order.dueTime || '—'}</strong></div><div><span>Priority</span><strong>{order.priority || 'Normal'}</strong></div><div><span>Status</span><strong>{order.status || '—'}</strong></div><div><span>Order total</span><strong>{formatMoney(Number(order.total || 0))}</strong></div><div><span>Payment status</span><strong>{order.paymentStatus || 'Unpaid'}</strong></div></div></section>{(material.description || material.documents?.length) && <section className="view-order-section"><h3>Material POV</h3>{material.description && <p className="view-order-description">{material.description}</p>}{material.documents?.length ? <div className="view-document-list">{material.documents.map((document) => <span key={document}>{document}</span>)}</div> : null}</section>}</div><footer className="modal-actions"><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></footer></section></div>
+  const totalPaid = Number(order.deposit) || 0
+  const paymentStatus = getPaymentStatus(order.total, totalPaid)
+  return <div className="modal-backdrop customer-order-view-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="order-modal customer-order-view-modal" role="dialog" aria-modal="true" aria-labelledby="customer-order-view-title">
+      <header className="modal-header"><div><p className="eyebrow">JOB ORDER DETAILS</p><h2 id="customer-order-view-title">{order.number || 'Job order'}</h2></div><button className="icon-button close-button" type="button" aria-label="Close job order details" onClick={onClose}>×</button></header>
+      <div className="customer-order-view-content">
+        <section className="view-order-section"><h3>Customer & job</h3><div className="view-order-grid">
+          <div><span>Customer name</span><strong>{order.customerName || customer.name || '—'}</strong></div><div><span>Job / service</span><strong>{order.service || '—'}</strong></div>
+          <div><span>Phone</span><strong>{order.customerPhone || customer.phone || '—'}</strong></div><div><span>Email</span><strong>{order.customerEmail || customer.email || '—'}</strong></div>
+          <div className="view-order-full"><span>Address</span><strong>{order.customerAddress || customer.address || '—'}</strong></div>
+          <div className="view-order-full"><span>Description / notes</span><strong>{order.description || 'No description provided.'}</strong></div>
+        </div></section>
+        <section className="view-order-section"><h3>Items</h3><div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th></tr></thead><tbody>{lineItems.map((item, index) => <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td></tr>)}</tbody></table></div></section>
+        <section className="view-order-section"><h3>Schedule</h3><div className="view-order-grid">
+          <div><span>Due date</span><strong>{order.dueDate ? formatDate(order.dueDate) : '—'}</strong></div><div><span>Priority</span><strong>{order.priority || 'Normal'}</strong></div><div><span>Status</span><strong>{order.status || '—'}</strong></div>
+        </div></section>
+        <section className="view-order-section order-financial-section"><h3>Material POV · Price & payment</h3>
+          <div className="table-scroll"><table className="data-table view-items-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>{lineItems.map((item, index) => {
+            const unitPrice = Number(item.unitPrice ?? item.price ?? order.price ?? 0)
+            return <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(unitPrice)}</td><td>{formatMoney((Number(item.quantity) || 0) * unitPrice)}</td></tr>
+          })}</tbody></table></div>
+          <div className="view-order-grid">
+            <div><span>Items subtotal</span><strong>{formatMoney(Number(order.price || 0))}</strong></div>
+            <div><span>Discount</span><strong>{formatMoney(Number(order.discount || 0))}</strong></div>
+            <div><span>VAT amount</span><strong>{order.vatAmount == null ? '—' : formatMoney(order.vatAmount)}</strong></div>
+            <div><span>Gross total</span><strong>{formatMoney(Number(order.total || 0))}</strong></div>
+            <div><span>Amount paid</span><strong>{formatMoney(totalPaid)}</strong></div>
+            <div><span>Balance due</span><strong>{formatMoney(Math.max(0, Number(order.total || 0) - totalPaid))}</strong></div>
+            <div><span>Payment status</span><strong>{paymentStatus}</strong></div>
+            <div><span>Payment method</span><strong>{order.paymentMethod || '—'}</strong></div>
+          </div>
+          {material.description && <p className="view-order-description">{material.description}</p>}
+          {material.documents?.length ? <div className="view-document-list">{material.documents.map((document) => <span key={document}>{document}</span>)}</div> : null}
+        </section>
+      </div>
+      <footer className="modal-actions"><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></footer>
+    </section>
+  </div>
 }
 
-export function StaffPage({ workspace }) {
+export function StaffPage({ workspace, role = 'secretary' }) {
   const [selectedStaffId, setSelectedStaffId] = useState('')
   const [staffDirectory, setStaffDirectory] = useState({ staff: [], departments: [] })
   const [staffDirectoryError, setStaffDirectoryError] = useState('')
@@ -1261,6 +1394,7 @@ export function StaffPage({ workspace }) {
       departments={selectedStaff.departments}
       orders={workspace.orders.filter((order) => !order.isDraft)}
       workspace={workspace}
+      role={role}
       onBack={() => setSelectedStaffId('')}
     />
   }
@@ -1269,10 +1403,10 @@ export function StaffPage({ workspace }) {
     <PageHeader eyebrow="TEAM" title="Staff & assignments" subtitle="Live workload and production steps by team member." action={<span className="count-chip">{activeStaff.length} active staff</span>} />
     {staffDirectoryError && <div className="staff-action-message is-error" role="alert">Unable to load staff assignments: {staffDirectoryError}</div>}
     {staffDirectoryLoading ? <div className="surface-card staff-state-card">Loading staff assignments…</div> : <>
-      <div className="staff-grid">{activeStaff.map((person) => {
+      <div className="staff-grid staff-assignment-grid">{activeStaff.map((person) => {
         const departments = person.departments
         const workload = person.workload
-        return <section className="surface-card staff-card" key={person.id}>
+        return <section className="surface-card staff-card staff-assignment-card" key={person.id}>
           <div className="staff-card-header"><Avatar name={person.name} color={person.color} /><span className="customer-status customer-status-active">Active</span></div>
           <h3>{person.name}</h3>
           <p>{person.role}</p>
@@ -1291,9 +1425,11 @@ export function StaffPage({ workspace }) {
   </div>
 }
 
-function StaffDetailPage({ staff, departments, orders, workspace, onBack }) {
+function StaffDetailPage({ staff, departments, orders, workspace, role, onBack }) {
   const idPrefix = useId()
   const [activeTab, setActiveTab] = useState('info')
+  const [processFilter, setProcessFilter] = useState('Active')
+  const [processSearch, setProcessSearch] = useState('')
   const [viewOrder, setViewOrder] = useState(null)
   const orderIdsKey = JSON.stringify(orders.map((order) => order.id).sort())
   const [workflowState, setWorkflowState] = useState({ orderIdsKey: '', steps: [], error: '' })
@@ -1348,35 +1484,30 @@ function StaffDetailPage({ staff, departments, orders, workspace, onBack }) {
   }, [orderIdsKey])
 
   const workflowSteps = workflowState.orderIdsKey === orderIdsKey ? workflowState.steps : []
-  const currentDepartmentByOrderId = useMemo(() => {
-    const currentDepartments = new Map()
-    const workflowOrderIds = new Set()
-    for (const step of workflowSteps) {
-      workflowOrderIds.add(step.order_id)
-      if (['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
-        && !currentDepartments.has(step.order_id)) {
-        currentDepartments.set(step.order_id, step.department.trim().toUpperCase())
-      }
-    }
-    for (const orderId of workflowOrderIds) {
-      if (!currentDepartments.has(orderId)) currentDepartments.set(orderId, '')
-    }
-    return currentDepartments
-  }, [workflowSteps])
-  const getCurrentDepartment = (order) => currentDepartmentByOrderId.has(order.id)
-    ? currentDepartmentByOrderId.get(order.id)
-    : (order.currentDepartment || '').trim().toUpperCase()
-  const departmentOrders = (department) => orders.filter((order) => (
-    !['Completed', 'Cancelled'].includes(order.status)
-      && getCurrentDepartment(order) === department.trim().toUpperCase()
+  const orderById = useMemo(() => new Map(orders.map((order) => [order.id, order])), [orders])
+  const staffSteps = workflowSteps.filter((step) => (
+    step.status !== 'Locked'
+    && (step.assigned_staff_id === staff.id || step.started_by === staff.id || step.completed_by === staff.id)
+    && orderById.has(step.order_id)
   ))
-  const openDepartmentOrders = orders.filter((order) => (
-    departments.some((department) => getCurrentDepartment(order) === department.trim().toUpperCase())
-      && !['Completed', 'Cancelled'].includes(order.status)
-  ))
+  const handledOrderCount = new Set(staffSteps.map((step) => step.order_id)).size
+  const activeProcessCount = staffSteps.filter((step) => step.status !== 'Completed').length
+  const doneProcessCount = staffSteps.filter((step) => step.status === 'Completed').length
+  const staffDepartments = [...new Map([
+    ...departments,
+    ...staffSteps.map((step) => step.department).filter(Boolean),
+  ].map((department) => [department.trim().toUpperCase(), department.trim()])).values()].sort((left, right) => {
+    const leftOrder = workflowSteps.find((step) => step.department.trim().toUpperCase() === left.trim().toUpperCase())?.departmentSortOrder
+    const rightOrder = workflowSteps.find((step) => step.department.trim().toUpperCase() === right.trim().toUpperCase())?.departmentSortOrder
+    return (leftOrder ?? Number.MAX_SAFE_INTEGER) - (rightOrder ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right)
+  })
   const tabs = [
     { key: 'info', label: 'Info' },
-    ...departments.map((department) => ({ key: department, label: department, count: departmentOrders(department).length })),
+    ...staffDepartments.map((department) => ({
+      key: department,
+      label: department,
+      count: staffSteps.filter((step) => step.department.trim().toUpperCase() === department.trim().toUpperCase()).length,
+    })),
   ]
 
   return <><div className="content-page customer-detail-page staff-detail-page">
@@ -1390,47 +1521,149 @@ function StaffDetailPage({ staff, departments, orders, workspace, onBack }) {
       <dl className="customer-info-grid">
         <div><dt>Name</dt><dd>{staff.name || '—'}</dd></div>
         <div><dt>Role</dt><dd>{staff.role || '—'}</dd></div>
-        <div><dt>Departments</dt><dd>{departments.join(', ')}</dd></div>
-        <div><dt>Open department jobs</dt><dd>{openDepartmentOrders.length}</dd></div>
+        <div><dt>Departments</dt><dd>{staffDepartments.join(', ') || '—'}</dd></div>
+        <div><dt>Job Orders handled</dt><dd>{handledOrderCount}</dd></div>
+        <div><dt>Active processes</dt><dd>{activeProcessCount}</dd></div>
+        <div><dt>Done processes</dt><dd>{doneProcessCount}</dd></div>
       </dl>
     </section>
-    {departments.map((department) => {
-      const openOrders = departmentOrders(department)
+    {staffDepartments.map((department) => {
+      const departmentSteps = staffSteps.filter((step) => step.department.trim().toUpperCase() === department.trim().toUpperCase())
+      const activeSteps = departmentSteps.filter((step) => step.status !== 'Completed')
+      const doneSteps = departmentSteps.filter((step) => step.status === 'Completed')
+      const searchTerm = processSearch.trim().toLowerCase()
+      const displayedSteps = (processFilter === 'Active' ? activeSteps : doneSteps).filter((step) => {
+        if (!searchTerm) return true
+        const order = orderById.get(step.order_id)
+        return [order?.number, step.order_number, order?.customerName, order?.service]
+          .some((value) => String(value || '').toLowerCase().includes(searchTerm))
+      })
       const panelId = `${idPrefix}-${department.toLowerCase()}-panel`
       const tabId = `${idPrefix}-${department.toLowerCase()}-tab`
       return <section className="surface-card customer-orders-panel" id={panelId} role="tabpanel" aria-labelledby={tabId} hidden={activeTab !== department} key={department}>
-        <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENT</p><h2>{department}</h2></div><span>{openOrders.length} open {openOrders.length === 1 ? 'order' : 'orders'}</span></header>
-        {openOrders.length ? <div className="customer-order-list">{openOrders.map((order) => {
-          return <article className="customer-order-row" key={order.id}>
-          <div className="customer-order-summary">
-            <div className="customer-order-identity"><strong className="customer-order-number">{order.number || '—'}</strong><span>{order.createdAt ? formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span></div>
-            <StatusBadge order={order} />
-            <strong className="customer-order-total">{formatMoney(Number(order.total || 0))}</strong>
-            <button className="button button-small" type="button" onClick={() => setViewOrder(order)}>View order</button>
+        <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENT</p><h2>{department}</h2></div><span>{departmentSteps.length} {departmentSteps.length === 1 ? 'process' : 'processes'}</span></header>
+        <div className="staff-process-toolbar">
+          <div className="staff-process-filters" role="group" aria-label={`Filter ${department} processes`}>
+            {[
+              ['Active', activeSteps.length],
+              ['Done', doneSteps.length],
+            ].map(([filter, count]) => <button key={filter} type="button" className={processFilter === filter ? 'is-active' : ''} aria-pressed={processFilter === filter} onClick={() => setProcessFilter(filter)}>{filter}<b>{count}</b></button>)}
           </div>
-        </article>})}</div> : <EmptyState title={`No ${department.toLowerCase()} orders`} message="Open orders routed through this department will appear here." />}
+          <label className="search-field staff-process-search">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+            <input type="search" aria-label={`Search ${department} processes`} placeholder="Search order, customer or service" value={processSearch} onChange={(event) => setProcessSearch(event.target.value)} />
+          </label>
+        </div>
+        {displayedSteps.length ? <div className="staff-process-list">{displayedSteps.map((step) => {
+          const order = orderById.get(step.order_id)
+          return <article className="staff-process-row" key={step.id}>
+            <div className="staff-process-order">
+              <strong>{order.number || step.order_number || 'Job Order'}</strong>
+              <span>{order.customerName || 'Customer not specified'} · {order.service || 'Service not specified'}</span>
+              <small>{order.createdAt ? formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</small>
+            </div>
+            <span className={`staff-process-status status-${step.status.toLowerCase().replace(/\s+/g, '-')}`}>{step.status}</span>
+            <button className="button button-small" type="button" onClick={() => setViewOrder(order)}>View details</button>
+          </article>
+        })}</div> : searchTerm ? <EmptyState title="No processes match your search" message="Try a different job order, customer, or service." /> : <EmptyState title={`No ${processFilter.toLowerCase()} ${department.toLowerCase()} processes`} message={processFilter === 'Active' ? 'Active department steps assigned to or handled by this staff member will appear here.' : 'Completed department steps handled by this staff member will appear here.'} />}
       </section>
     })}
-  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role="secretary" readOnly onClose={() => setViewOrder(null)} onSave={() => {}} onAddCustomer={() => {}} />}</>
+  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role={role} readOnly onClose={() => setViewOrder(null)} onSave={() => {}} onAddCustomer={() => {}} />}</>
 }
 
-function GenericPage({ page, workspace, onOpenOrder, onEditOrder, role, onSaveSettings }) {
+function NotificationsPage({ items, readKeys, onOpenOrder, onMarkRead, onMarkAllRead }) {
+  const [filter, setFilter] = useState('all')
+  const unreadItems = items.filter(({ key }) => !readKeys.has(key))
+  const visibleItems = filter === 'unread' ? unreadItems : items
+
+  return <div className="content-page secretary-notifications-page">
+    <PageHeader
+      eyebrow="UPDATES"
+      title="Notifications"
+      subtitle="Overdue, upcoming, and unassigned Job Orders that need attention."
+      action={<span className="count-chip">{unreadItems.length} unread</span>}
+    />
+    <section className="surface-card admin-notifications-list" aria-label="Order notifications">
+      <header className="notification-center-toolbar">
+        <div className="notification-center-filters" role="group" aria-label="Filter notifications">
+          <button className={filter === 'all' ? 'is-selected' : ''} type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All <b>{items.length}</b></button>
+          <button className={filter === 'unread' ? 'is-selected' : ''} type="button" aria-pressed={filter === 'unread'} onClick={() => setFilter('unread')}>Unread <b>{unreadItems.length}</b></button>
+        </div>
+        <button className="button button-secondary" type="button" disabled={!unreadItems.length} onClick={onMarkAllRead}>Mark all as read</button>
+      </header>
+      {visibleItems.length ? <div className="notification-page-list">
+        {visibleItems.map(({ order, alert, key }) => {
+          const dueDate = order.dueDate
+            ? formatDate(order.dueDate, { month: 'short', day: 'numeric', year: 'numeric' })
+            : 'No due date'
+          const isRead = readKeys.has(key)
+          return <article className={`notification-page-item notification-page-item--order ${isRead ? 'is-read' : 'is-unread'}`} key={key}>
+            <span className={`notification-page-indicator notification-page-${alert.toLowerCase().replaceAll(' ', '-')}`} aria-hidden="true" />
+            <div className="notification-page-copy">
+              <strong>{alert}</strong>
+              <div className="notification-page-meta"><span>Job order</span><time>{dueDate}</time></div>
+              <span>{order.number || 'Job Order'} · {order.customerName || 'Customer not specified'}</span>
+            </div>
+            <div className="notification-page-actions">
+              <button className="button button-small" type="button" onClick={() => { onMarkRead(key); onOpenOrder(order) }}>View order</button>
+            </div>
+          </article>
+        })}
+      </div> : <div className="admin-notification-empty"><strong>{filter === 'unread' ? "You're all caught up" : 'No notifications yet'}</strong><p>{filter === 'unread' ? 'There are no unread Job Order alerts.' : 'New Job Order alerts will appear here when they need attention.'}</p></div>}
+    </section>
+  </div>
+}
+
+function GenericPage({ page, workspace, onOpenOrder, onEditOrder, role, onSaveSettings, notificationItems, notificationReadKeys, onMarkNotificationRead, onMarkAllNotificationsRead }) {
   const [scheduleStatus, setScheduleStatus] = useState('All')
   if (page === 'Customers') return <CustomerPage workspace={workspace} />
+
+  if (page === 'Notifications') {
+    return <NotificationsPage
+      items={notificationItems}
+      readKeys={notificationReadKeys}
+      onOpenOrder={onOpenOrder}
+      onMarkRead={onMarkNotificationRead}
+      onMarkAllRead={onMarkAllNotificationsRead}
+    />
+  }
 
   if (page === 'Schedule / Calendar') {
     const scheduleState = (order) => ['Completed', 'Cancelled'].includes(order.status) ? 'Done' : ['New', 'Confirmed'].includes(order.status) ? 'Pending' : 'Active'
     const statusTotals = ['All', 'Active', 'Pending', 'Done'].map((status) => [status, status === 'All' ? workspace.orders.length : workspace.orders.filter((order) => scheduleState(order) === status).length])
     const future = [...workspace.orders].filter((order) => scheduleStatus === 'All' || scheduleState(order) === scheduleStatus).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-    return <div className="content-page secretary-schedule-page"><PageHeader eyebrow="PLANNING" title="Schedule & deadlines" subtitle="Upcoming deliveries and due dates at a glance." /><div className="customer-filter-bar schedule-status-bar" role="tablist" aria-label="Schedule status filters">{statusTotals.map(([status, total]) => <button key={status} className={scheduleStatus === status ? 'is-active' : ''} role="tab" aria-selected={scheduleStatus === status} onClick={() => setScheduleStatus(status)}>{status}<b>{total}</b></button>)}</div><div className="surface-card schedule-page-list"><div className="schedule-list-header" aria-hidden="true"><span>Due date</span><span>Order details</span><span>Status</span><span>Action</span></div>{future.map((order) => <div className="schedule-row" key={order.id}><div className="schedule-day"><b>{new Date(`${order.dueDate}T00:00:00`).getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${order.dueDate}T00:00:00`))}</small></div><div className="schedule-info"><strong>{order.service}</strong><small>{order.number} · {order.customerName} · {order.dueTime || '16:00'}</small></div><StatusBadge order={order} /><button className="button button-small" onClick={() => onOpenOrder(order)}>Details</button></div>)}{!future.length && <EmptyState title={`No ${scheduleStatus.toLowerCase()} orders`} message="Try another schedule status." />}</div></div>
+    return <div className="content-page secretary-schedule-page">
+      <PageHeader eyebrow="PLANNING" title="Schedule & deadlines" subtitle="Upcoming deliveries and due dates at a glance." />
+      <div className="customer-filter-bar schedule-status-bar" role="tablist" aria-label="Schedule status filters">
+        {statusTotals.map(([status, total]) => <button key={status} className={scheduleStatus === status ? 'is-active' : ''} role="tab" aria-selected={scheduleStatus === status} onClick={() => setScheduleStatus(status)}>{status}<b>{total}</b></button>)}
+      </div>
+      <div className="surface-card schedule-page-list">
+        <div className="schedule-list-header" aria-hidden="true"><span>Due date</span><span>Order #</span><span>Customer</span><span>Service / job</span><span>Status</span><span>Action</span></div>
+        {future.map((order) => {
+          const itemPreview = Array.isArray(order.lineItems)
+            ? order.lineItems.map((item) => item.item || item.service).filter(Boolean).join(' · ')
+            : ''
+          const detailsPreview = order.description?.trim() || itemPreview
+          return <div className="schedule-row" key={order.id}>
+            <div className="schedule-day"><b>{new Date(`${order.dueDate}T00:00:00`).getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(new Date(`${order.dueDate}T00:00:00`))}</small></div>
+            <button className="schedule-order-number link-button" type="button" onClick={() => onOpenOrder(order)}>{order.number || '—'}</button>
+            <div className="schedule-customer" title={order.customerName || 'Customer not specified'}>
+              <strong>{order.customerName || 'Customer not specified'}</strong>
+            </div>
+            <div className="schedule-info" title={order.service || detailsPreview || 'Service not specified'}>
+              <strong>{order.service || 'Service not specified'}</strong>
+              {detailsPreview && <small className="schedule-info-preview" title={detailsPreview}>{detailsPreview}</small>}
+            </div>
+            <StatusBadge order={order} />
+            <button className="button button-small" onClick={() => onOpenOrder(order)}>Details</button>
+          </div>
+        })}
+        {!future.length && <EmptyState title={`No ${scheduleStatus.toLowerCase()} orders`} message="Try another schedule status." />}
+      </div>
+    </div>
   }
 
-  if (page === 'Staff / Assignments') return <StaffPage workspace={workspace} />
-
-  if (page === 'Payments / Invoices') {
-    const paymentOrders = workspace.orders.filter((order) => order.total > 0).sort((a, b) => (b.total - b.deposit) - (a.total - a.deposit))
-    return <div className="content-page"><PageHeader eyebrow="FINANCE" title="Payments & invoices" subtitle="Track deposits, balances, and payment progress." /><div className="surface-card payments-card"><div className="table-scroll"><table className="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Order total</th><th>Paid</th><th>Balance</th><th>Status</th><th>Method</th><th /></tr></thead><tbody>{paymentOrders.map((order) => <tr key={order.id}><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button></td><td>{order.customerName}</td><td>{formatMoney(order.total)}</td><td>{formatMoney(order.deposit)}</td><td>{formatMoney(Math.max(0, order.total - order.deposit))}</td><td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td><td>{order.paymentMethod || '—'}</td><td><button className="button button-small" onClick={() => onOpenOrder(order)}>Record payment</button></td></tr>)}</tbody></table></div></div></div>
-  }
+  if (page === 'Staff / Assignments') return <StaffPage workspace={workspace} role={role} />
 
   if (page === 'Reports') return <ReportsPage workspace={workspace} />
 
@@ -1631,7 +1864,19 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
   const lineItemTotal = lineItems.reduce((sum, item) => item.item.trim()
     ? sum + Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
     : sum, 0)
-  const total = Math.max(0, lineItemTotal - Number(form.discount || 0))
+  const calculatedPricing = calculateOrderPricing(lineItemTotal, form.discountPercent ?? 0, form.discount)
+  const pricing = isEditing && readOnly && order.vatAmount == null
+    ? {
+      ...calculatedPricing,
+      itemSubtotal: Number(order.price) || calculatedPricing.itemSubtotal,
+      discountAmount: Number(order.discount) || 0,
+      vatRate: 0,
+      vatAmount: null,
+      grossTotal: Number(order.total) || calculatedPricing.grossTotal,
+    }
+    : calculatedPricing
+  const { discountAmount, vatAmount, vatRate, grossTotal } = pricing
+  const total = grossTotal
   const balance = Math.max(0, total - Number(form.deposit || 0))
 
   const setField = (field, value) => setForm((current) => ({ ...current, [field]: value }))
@@ -1639,7 +1884,6 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
     setField(field, value)
     setErrors((current) => ({ ...current, [field]: undefined }))
   }
-  const setAmountField = (field, value) => setField(field, normalizeAmountInput(value))
   const setLineItem = (index, field, value) => setForm((current) => ({
     ...current,
     lineItems: (current.lineItems || []).map((item, itemIndex) => itemIndex === index ? { ...item, [field]: value } : item),
@@ -1647,7 +1891,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
   const addLineItem = () => {
     setForm((current) => ({
       ...current,
-      lineItems: [...(current.lineItems || []), { quantity: 1, unit: '', item: '', unitPrice: 0 }],
+      lineItems: [...(current.lineItems || []), { quantity: 1, unit: '', item: '', unitPrice: '' }],
     }))
     setErrors((current) => ({ ...current, lineItems: undefined }))
   }
@@ -1679,12 +1923,20 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
       const lineItemErrors = lineItems.map((item) => ({
         quantity: Number(item.quantity) < 1 ? 'Quantity must be at least one.' : '',
         item: !item.item.trim() ? 'Enter an item name.' : '',
+        unitPrice: Number(item.unitPrice) < 1 || !Number.isInteger(Number(item.unitPrice)) ? 'Enter a whole-peso unit price of at least 1.' : '',
       }))
-      if (lineItemErrors.some((item) => item.quantity || item.item)) nextErrors.lineItems = lineItemErrors
+      if (lineItemErrors.some((item) => item.quantity || item.item || item.unitPrice)) nextErrors.lineItems = lineItemErrors
     }
     if (phone && !/^09\d{9}$/.test(phone)) nextErrors.customerPhone = 'Enter an 11-digit mobile number starting with 09.'
     if (email && !isValidGmailAddress(email)) nextErrors.customerEmail = 'Enter a valid Gmail address ending in @gmail.com.'
-    if (Number(form.discount) < 0) nextErrors.price = 'Amounts cannot be negative.'
+    if (discountAmount < 0 || Number(form.deposit) < 0) nextErrors.price = 'Amounts cannot be negative.'
+    if (form.deposit !== '' && !Number.isInteger(Number(form.deposit))
+      && (!isEditing || Number(form.deposit) !== Number(order.deposit))) {
+      nextErrors.deposit = 'Enter the amount paid as a whole number of pesos.'
+    }
+    if (Number(form.deposit) > total && (!isEditing || Number(form.deposit) !== Number(order.deposit))) {
+      nextErrors.deposit = 'Amount paid cannot exceed the gross total.'
+    }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
     const status = isDraft ? 'New' : form.status === 'New' ? 'Pending' : form.status
@@ -1706,8 +1958,11 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
     onSave({
       ...form,
       lineItems: savedLineItems,
-      price: lineItemTotal,
-      discount: Number(form.discount) || 0,
+      price: pricing.itemSubtotal,
+      discount: discountAmount,
+      vatRate,
+      vatAmount,
+      discountPercent: form.discountPercent === '' ? '' : Number(form.discountPercent) || 0,
       quantity: totalQuantity,
       unit: firstLineItem.unit,
       service: savedLineItems.map((item) => item.item).filter(Boolean).join(', '),
@@ -1718,6 +1973,8 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
       number: form.number.trim(),
       total,
       balance,
+      deposit: Number(form.deposit) || 0,
+      paymentStatus: getPaymentStatus(total, form.deposit),
       status,
       isDraft,
       createdAt: form.createdAt || todayISO(),
@@ -1731,8 +1988,9 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
     const lineItemErrors = lineItems.map((item) => ({
       unit: !item.unit ? 'Choose a unit.' : '',
       item: !item.item.trim() ? 'Enter an item name.' : '',
+      unitPrice: item.item.trim() && (Number(item.unitPrice) < 1 || !Number.isInteger(Number(item.unitPrice))) ? 'Enter a whole-peso unit price of at least 1.' : '',
     }))
-    if (lineItemErrors.some((item) => item.unit || item.item)) {
+    if (lineItemErrors.some((item) => item.unit || item.item || item.unitPrice)) {
       setErrors((current) => ({ ...current, lineItems: lineItemErrors }))
       return
     }
@@ -1757,18 +2015,66 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
           <fieldset className="order-form-fields" disabled={readOnly}>
           <div className="form-section"><h3>Customer & job</h3>
             <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', normalizePhoneInput(event.target.value))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
-            <div className="job-item-table-wrap"><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button><table className="job-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead><tbody>{lineItems.map((item, index) => {
+            <div className="job-order-items-heading"><div><h4>Job order items</h4><p>Set the quantity and unit price for each item.</p></div><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button></div>
+            <div className="job-item-table-wrap"><table className="job-item-table job-order-items-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Price</th><th scope="col">Remove</th></tr></thead><tbody>{lineItems.map((item, index) => {
               const rowErrors = errors.lineItems?.[index] || {}
               const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
-              return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="0" step="0.01" value={item.unitPrice ?? 0} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} /></td><td className="job-item-amount"><span>{formatMoney(amount)}</span><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
+              return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" step="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="1" step="1" value={item.unitPrice ?? ''} aria-invalid={Boolean(rowErrors.unitPrice)} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} />{rowErrors.unitPrice && <small className="field-error">{rowErrors.unitPrice}</small>}</td><td className="job-item-amount">{formatMoney(amount)}</td><td className="job-item-actions"><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
             })}</tbody></table></div>
             <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
           </div>
-          <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label><label className="field"><span className="field-label">Due time</span><input type="time" value={form.dueTime || '16:00'} onChange={(event) => setField('dueTime', event.target.value)} /></label>{isEditing && <label className="field"><span className="field-label">Status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
-          <div className="form-section"><h3>Pricing & payment</h3><div className="form-grid"><label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label><label className="field">Discount<input type="number" min="0" step="0.01" value={form.discount} onChange={(event) => setAmountField('discount', event.target.value)} />{errors.price && <small className="field-error">{errors.price}</small>}</label><label className="field">Deposit paid<input type="number" min="0" step="0.01" value={form.deposit} onChange={(event) => setField('deposit', event.target.value)} /></label><label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label><label className="field field-wide">Payment status<select value={form.paymentStatus} onChange={(event) => setField('paymentStatus', event.target.value)}><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label></div></div>
-          <section className="form-section material-pov-section"><div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Record the material and document details for production.</p></div><span className="count-chip">{form.number || 'New order'}</span></div><div className="material-pov-grid"><div className="material-linked-items"><span className="field-label">Job order items <small>From Job Order</small></span><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead><tbody>{lineItems.map((item, index) => { const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0); return <tr key={index}><td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td><td>{formatMoney(Number(item.unitPrice) || 0)}</td><td>{formatMoney(amount)}</td></tr> })}</tbody></table></div></div><label className="field field-full"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label><label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label></div><div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div><div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div></section>
+          <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label>{isEditing && <label className="field"><span className="field-label">Order status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
+          <section className="form-section material-pov-section">
+            <div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Review pricing and payment, then record material and document details.</p></div><span className="count-chip">{form.number || 'New order'}</span></div>
+            <div className="material-pov-grid">
+              <div className="material-linked-items">
+                <span className="field-label">Job order items <small>From Job Order</small></span>
+                <div className="job-item-table-wrap">
+                  <table className="job-item-table material-item-table">
+                    <thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead>
+                    <tbody>{lineItems.map((item, index) => {
+                      const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
+                      return <tr key={index}>
+                        <td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td>
+                        <td>{formatMoney(Number(item.unitPrice) || 0)}</td>
+                        <td className="material-item-amount">{formatMoney(amount)}</td>
+                      </tr>
+                    })}</tbody>
+                  </table>
+                </div>
+              </div>
+              {isEditing && <>
+              <div className="material-pricing-section field-full">
+                <h4>Price & payment</h4>
+                <div className="material-pricing-content">
+                  <section className="material-pricing-block" aria-labelledby="price-breakdown-title">
+                    <h5 id="price-breakdown-title">Price breakdown</h5>
+                    <div className="form-grid">
+                      <label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label>
+                      <label className="field">Discount (%)<select value={form.discountPercent ?? 0} onChange={(event) => setField('discountPercent', event.target.value)}>{form.discountPercent === '' && <option value="">Keep current discount</option>}{DISCOUNT_PERCENTAGES.map((percent) => <option key={percent} value={percent}>{percent === 0 ? 'No discount' : `${percent}%`}</option>)}</select>{form.discountPercent === '' && <small>Current amount: {formatMoney(form.discount)}. Choose a percentage to change it.</small>}{errors.price && <small className="field-error">{errors.price}</small>}</label>
+                      <label className="field">Discount amount<input value={formatMoney(discountAmount)} readOnly /></label>
+                      <label className="field">VAT amount<input value={vatAmount == null ? '—' : formatMoney(vatAmount)} readOnly /></label>
+                    </div>
+                  </section>
+                  <section className="material-pricing-block" aria-labelledby="payment-details-title">
+                    <h5 id="payment-details-title">Payment details</h5>
+                    <div className="form-grid">
+                      <label className="field">Amount paid<input type="number" min="0" step="1" placeholder="Enter whole pesos" value={form.deposit} aria-invalid={Boolean(errors.deposit)} onChange={(event) => setField('deposit', normalizeWholePesoInput(event.target.value))} />{errors.deposit && <small className="field-error">{errors.deposit}</small>}</label>
+                      <label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label>
+                      <div className="field payment-status-field"><span className="field-label">Payment status · automatic</span><span className={`payment-pill payment-${getPaymentStatus(total, form.deposit).toLowerCase()}`}>{getPaymentStatus(total, form.deposit)}</span><small>Based on amount paid versus gross total.</small></div>
+                    </div>
+                  </section>
+                </div>
+                <div className="material-step-summary"><div className="material-summary-heading"><strong>Payment summary</strong><small>Updates automatically as payment details change.</small></div><div className="total-summary"><span>Gross total <strong>{formatMoney(total)}</strong></span><span>Amount paid <strong>{formatMoney(Number(form.deposit) || 0)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
+              </div>
+              <label className="field field-full order-item-description"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label>
+              </>}
+              <label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label>
+            </div>
+            <div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div>
+            <div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div>
+          </section>
           <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
-          <div className="material-step-summary"><div className="total-summary"><span>Order total <strong>{formatMoney(total)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
           </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
@@ -1785,12 +2091,14 @@ function OrderDrawer({ order, workspace, onClose, onEdit, onUpdateOrder, role })
   const customer = workspace.customers.find((person) => person.id === order.customerId)
   const addPayment = () => {
     const amount = Number(payment)
-    if (!amount || amount <= 0) return
-    const acceptedAmount = Math.min(amount, Math.max(0, order.total - Number(order.deposit || 0)))
-    if (!acceptedAmount) return
-    const deposit = Number(order.deposit || 0) + acceptedAmount
-    const paymentStatus = deposit >= order.total ? 'Paid' : 'Partial'
-    onUpdateOrder({ ...order, deposit, paymentStatus, paymentHistory: [...(order.paymentHistory || []), { amount: acceptedAmount, method: order.paymentMethod || 'Cash', date: todayISO(), note: 'Payment recorded' }] }, 'Payment recorded')
+    if (!Number.isInteger(amount) || amount <= 0) return
+    const updatedOrder = addOrderPayment(order, amount, {
+      method: order.paymentMethod || 'Cash',
+      date: todayISO(),
+      note: 'Payment recorded',
+    })
+    if (!updatedOrder) return
+    onUpdateOrder(updatedOrder, 'Payment recorded')
     setPayment('')
   }
   const addNote = () => {
@@ -1822,19 +2130,77 @@ function OrderDrawer({ order, workspace, onClose, onEdit, onUpdateOrder, role })
       onClose()
     }
   }
+  const lineItems = Array.isArray(order.lineItems) && order.lineItems.length
+    ? order.lineItems
+    : [{ quantity: order.quantity || 1, unit: order.unit || '', item: order.service || '', unitPrice: order.price || 0 }]
+  const paymentStatus = getPaymentStatus(order.total, order.deposit)
 
   return <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><aside className="order-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
     <header className="drawer-header"><div><p className="eyebrow">ORDER DETAILS</p><h2 id="drawer-title">{order.number}</h2></div><button className="icon-button close-button" onClick={onClose} aria-label="Close details">×</button></header>
     <div className="drawer-scroll">
       <div className="drawer-status-row"><StatusBadge order={order} /><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority} priority</span></div>
-      <section className="drawer-section"><h3>Job overview</h3><dl className="detail-list"><div><dt>Service</dt><dd>{order.service} <small>· {order.type}</small></dd></div><div><dt>Customer</dt><dd>{order.customerName}</dd></div><div><dt>Contact</dt><dd>{customer?.phone || order.customerPhone || '—'}<small>{customer?.email || order.customerEmail || ''}</small></dd></div><div><dt>Due date</dt><dd className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate, { month: 'long', day: 'numeric', year: 'numeric' })} · {order.dueTime || '16:00'}</dd></div><div><dt>Assigned staff</dt><dd>{staff ? <span className="staff-inline"><Avatar name={staff.name} color={staff.color} />{staff.name}</span> : 'Unassigned'}</dd></div><div><dt>Order total</dt><dd><strong>{formatMoney(order.total)}</strong></dd></div><div><dt>Payment status</dt><dd><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span> · balance {formatMoney(Math.max(0, order.total - order.deposit))}</dd></div></dl><p className="drawer-description">{order.description || 'No job description added.'}</p></section>
+      <section className="drawer-section"><h3>Job overview</h3><dl className="detail-list"><div><dt>Service</dt><dd>{order.service} <small>· {order.type}</small></dd></div><div><dt>Customer</dt><dd>{order.customerName}</dd></div><div><dt>Contact</dt><dd>{customer?.phone || order.customerPhone || '—'}<small>{customer?.email || order.customerEmail || ''}</small></dd></div><div><dt>Due date</dt><dd className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate, { month: 'long', day: 'numeric', year: 'numeric' })}</dd></div><div><dt>Assigned staff</dt><dd>{staff ? <span className="staff-inline"><Avatar name={staff.name} color={staff.color} />{staff.name}</span> : 'Unassigned'}</dd></div></dl><p className="drawer-description">{order.description || 'No job description added.'}</p></section>
+      <section className="drawer-section order-financial-section"><h3>Material POV · Price & payment</h3><div className="job-item-table-wrap"><table className="job-item-table material-item-table"><thead><tr><th>Quantity</th><th>Unit</th><th>Item</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{lineItems.map((item, index) => { const unitPrice = Number(item.unitPrice ?? item.price ?? 0); return <tr key={index}><td>{item.quantity || 0}</td><td>{item.unit || '—'}</td><td>{item.item || item.service || '—'}</td><td>{formatMoney(unitPrice)}</td><td>{formatMoney((Number(item.quantity) || 0) * unitPrice)}</td></tr> })}</tbody></table></div><dl className="detail-list"><div><dt>Items subtotal</dt><dd>{formatMoney(order.price)}</dd></div><div><dt>Discount</dt><dd>{formatMoney(order.discount)}</dd></div><div><dt>VAT amount</dt><dd>{order.vatAmount == null ? '—' : formatMoney(order.vatAmount)}</dd></div><div><dt>Gross total</dt><dd>{formatMoney(order.total)}</dd></div><div><dt>Amount paid</dt><dd>{formatMoney(order.deposit)}</dd></div><div><dt>Balance due</dt><dd>{formatMoney(Math.max(0, order.total - Number(order.deposit || 0)))}</dd></div><div><dt>Payment status</dt><dd><span className={`payment-pill payment-${paymentStatus.toLowerCase()}`}>{paymentStatus}</span></dd></div><div><dt>Payment method</dt><dd>{order.paymentMethod || '—'}</dd></div></dl>{order.materialPov?.description && <p className="drawer-description">{order.materialPov.description}</p>}</section>
       <section className="drawer-section"><h3>Status timeline</h3><div className="timeline">{[...(order.history || [])].slice().reverse().map((entry, index) => <div className="timeline-entry" key={`${entry.date}-${index}`}><i /><div><strong>{entry.status}</strong><small>{entry.note || 'Status updated'} · {entry.user || 'Secretary'}</small><time>{formatDate(entry.date, { month: 'short', day: 'numeric', year: 'numeric' })}</time></div></div>)}</div></section>
-      <section className="drawer-section"><div className="section-heading"><h3>Payment history</h3><span>{order.paymentHistory?.length || 0}</span></div>{(order.paymentHistory || []).map((entry, index) => <div className="history-row" key={`${entry.date}-${index}`}><span><strong>{formatMoney(entry.amount)}</strong><small>{entry.note} · {entry.method}</small></span><time>{formatDate(entry.date)}</time></div>)}{!order.paymentHistory?.length && <p className="muted">No payments recorded.</p>}<div className="record-payment"><input aria-label="Payment amount" type="number" min="0.01" step="0.01" placeholder="Amount" value={payment} onChange={(event) => setPayment(event.target.value)} /><button className="button button-small" onClick={addPayment}>Record payment</button></div></section>
+      <section className="drawer-section"><div className="section-heading"><h3>Payment history</h3><span>{order.paymentHistory?.length || 0}</span></div>{(order.paymentHistory || []).map((entry, index) => <div className="history-row" key={`${entry.date}-${index}`}><span><strong>{formatMoney(entry.amount)}</strong><small>{entry.note} · {entry.method}</small></span><time>{formatDate(entry.date)}</time></div>)}{!order.paymentHistory?.length && <p className="muted">No payments recorded.</p>}<div className="record-payment"><input aria-label="Payment amount in whole pesos" type="number" min="1" step="1" placeholder="Amount in pesos" value={payment} onChange={(event) => setPayment(normalizeWholePesoInput(event.target.value))} /><button className="button button-small" onClick={addPayment}>Record payment</button></div></section>
       <section className="drawer-section"><h3>Internal notes</h3>{(order.notes || []).map((entry, index) => <p className="note-entry" key={index}>{entry.text}<small>{entry.author} · {formatDate(entry.date)}</small></p>)}<div className="note-compose"><textarea rows="2" placeholder="Add an internal note…" value={note} onChange={(event) => setNote(event.target.value)} /><button className="button button-small" onClick={addNote}>Add note</button></div></section>
       <section className="drawer-section"><h3>Files</h3>{order.files?.length ? order.files.map((file) => <div className="file-row" key={file}>▧ {file}</div>) : <p className="muted">No reference files attached.</p>}</section>
     </div>
     <footer className="drawer-actions"><button className="button button-quiet" onClick={() => window.print()}>Print</button><button className="button button-quiet" onClick={sendUpdate}>Send update</button><button className="button button-quiet" onClick={duplicate}>Duplicate</button>{!['Completed', 'Cancelled'].includes(order.status) && <button className="button button-danger" onClick={cancelOrder}>Cancel</button>}<button className="button button-primary" onClick={() => onEdit(order)}>Edit order</button></footer>
   </aside></div>
+}
+
+function SecretaryPageSkeleton({ page }) {
+  const isDashboard = page === 'Dashboard'
+  const isTablePage = ['Job Orders', 'Customers', 'Staff / Assignments', 'Schedule / Calendar', 'Reports'].includes(page)
+
+  return (
+    <div className={`content-page secretary-page-skeleton ${isDashboard ? 'is-dashboard' : ''}`} role="status" aria-label={`Loading ${page}`}>
+      <div className="skeleton-page-header">
+        <div>
+          <span className="skeleton-block skeleton-eyebrow" />
+          <span className="skeleton-block skeleton-title" />
+          <span className="skeleton-block skeleton-subtitle" />
+        </div>
+        <span className="skeleton-block skeleton-action" />
+      </div>
+
+      {isDashboard && (
+        <>
+          <div className="skeleton-metrics">
+            {[1, 2, 3, 4].map((item) => <div className="surface-card skeleton-metric" key={item}><span className="skeleton-block skeleton-label" /><span className="skeleton-block skeleton-value" /><span className="skeleton-block skeleton-note" /></div>)}
+          </div>
+          <div className="skeleton-dashboard-grid">
+            <div className="surface-card skeleton-chart"><span className="skeleton-block skeleton-section-title" /><div className="skeleton-kanban">{[1, 2, 3, 4].map((item) => <span className="skeleton-block" key={item} />)}</div></div>
+            <div className="surface-card skeleton-side"><span className="skeleton-block skeleton-section-title" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /></div>
+          </div>
+        </>
+      )}
+
+      {isTablePage && (
+        <>
+          {!isDashboard && <div className="skeleton-metrics skeleton-metrics-small">
+            {[1, 2, 3, 4].map((item) => <div className="surface-card skeleton-metric" key={item}><span className="skeleton-block skeleton-label" /><span className="skeleton-block skeleton-value" /></div>)}
+          </div>}
+          <div className="surface-card skeleton-table-card">
+            <div className="skeleton-table-toolbar"><span className="skeleton-block skeleton-search" /><span className="skeleton-block skeleton-filter" /></div>
+            <div className="skeleton-table">
+              <div className="skeleton-table-head">{[1, 2, 3, 4, 5].map((item) => <span className="skeleton-block" key={item} />)}</div>
+              {[1, 2, 3, 4, 5].map((row) => <div className="skeleton-table-row" key={row}>{[1, 2, 3, 4, 5].map((item) => <span className="skeleton-block" key={item} />)}</div>)}
+            </div>
+          </div>
+        </>
+      )}
+
+      {!isDashboard && !isTablePage && (
+        <div className="skeleton-dashboard-grid">
+          <div className="surface-card skeleton-side"><span className="skeleton-block skeleton-section-title" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /></div>
+          <div className="surface-card skeleton-side"><span className="skeleton-block skeleton-section-title" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /><span className="skeleton-block skeleton-row" /></div>
+        </div>
+      )}
+      <span className="skeleton-screen-reader">Loading {page}</span>
+    </div>
+  )
 }
 
 export default function Dashboard() {
@@ -1843,13 +2209,14 @@ export default function Dashboard() {
   const remoteWorkspaceSnapshotRef = useRef(null)
   const [cloudReady, setCloudReady] = useState(!cloudEnabled())
   const [dashboardLoadError, setDashboardLoadError] = useState('')
-  const [page, setPage] = useState(() => {
+  const [pageSkeletonVisible, setPageSkeletonVisible] = useState(true)
+  const [page, setPageState] = useState(() => {
     const savedPage = sessionStorage.getItem(SECRETARY_PAGE_KEY)
     return SECRETARY_PAGES.includes(savedPage) ? savedPage : 'Dashboard'
   })
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rgSimbulanTheme') === 'dark')
   const [notificationOpen, setNotificationOpen] = useState(false)
-  const [dismissedNotificationKeys, setDismissedNotificationKeys] = useState(() => new Set())
+  const [readNotificationKeys, setReadNotificationKeys] = useState(() => new Set())
   const [profileOpen, setProfileOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -1863,12 +2230,30 @@ export default function Dashboard() {
   const [accountId, setAccountId] = useState('')
   const drawerOrder = workspace.orders.find((order) => order.id === drawerOrderId)
   const reminderDate = dateAfterDays(workspace.settings?.reminderDays ?? 2)
-  const notificationOrders = workspace.orders.filter((order) => isOverdue(order) || (order.dueDate <= reminderDate && order.status !== 'Completed' && order.status !== 'Cancelled') || (order.status !== 'Completed' && !order.assignedTo))
+  const notificationOrders = workspace.orders.filter((order) => isOverdue(order) || (order.dueDate && order.dueDate <= reminderDate && order.status !== 'Completed' && order.status !== 'Cancelled') || (order.status !== 'Completed' && !order.assignedTo))
   const notificationItems = notificationOrders.map((order) => {
-    const alert = isOverdue(order) ? 'Overdue' : order.dueDate === todayISO() ? 'Due today' : 'Needs assignment'
+    const alert = isOverdue(order)
+      ? 'Overdue'
+      : order.dueDate && order.dueDate <= reminderDate
+        ? order.dueDate === todayISO() ? 'Due today' : 'Due soon'
+        : 'Needs assignment'
     return { order, alert, key: `${order.id}:${alert}` }
   })
-  const visibleNotificationItems = notificationItems.filter(({ key }) => !dismissedNotificationKeys.has(key))
+  const visibleNotificationItems = notificationItems
+  const unreadNotificationItems = visibleNotificationItems.filter(({ key }) => !readNotificationKeys.has(key))
+  const markNotificationRead = (key) => setReadNotificationKeys((current) => new Set(current).add(key))
+  const markAllNotificationsRead = () => setReadNotificationKeys((current) => new Set([...current, ...visibleNotificationItems.map(({ key }) => key)]))
+
+  const setPage = (nextPage) => {
+    setPageSkeletonVisible(true)
+    setPageState(nextPage)
+  }
+
+  useEffect(() => {
+    if (!cloudReady) return undefined
+    const timer = window.setTimeout(() => setPageSkeletonVisible(false), 320)
+    return () => window.clearTimeout(timer)
+  }, [page, cloudReady])
 
   useEffect(() => { workspaceRef.current = workspace }, [workspace])
   useEffect(() => {
@@ -1933,7 +2318,17 @@ export default function Dashboard() {
       window.location.replace('/')
     })
 
-    return () => { active = false }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const switchedRole = getUserAppRole(session?.user)
+      if (!active || !switchedRole || ['admin', 'secretary'].includes(switchedRole)) return
+      clearStoredSession()
+      window.location.replace(switchedRole === 'staff' ? '/src/staff/index.html' : '/')
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
   }, [])
   useEffect(() => {
     let active = true
@@ -2005,11 +2400,6 @@ export default function Dashboard() {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
     localStorage.setItem('rgSimbulanTheme', darkMode ? 'dark' : 'light')
   }, [darkMode])
-  useEffect(() => {
-    if (!toast) return undefined
-    const timeout = window.setTimeout(() => setToast(''), 2800)
-    return () => window.clearTimeout(timeout)
-  }, [toast])
 
   const visibleOrders = useMemo(() => {
     if (activeFilter === 'all') return workspace.orders
@@ -2152,27 +2542,42 @@ export default function Dashboard() {
           <button className="mobile-menu" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((value) => !value)}>☰</button>
           <div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{page}</strong></div>
           <div className="topbar-actions">
-            <div className="popover-anchor"><button className="top-icon-button notification-button" aria-label={`${visibleNotificationItems.length} notifications`} onClick={() => setNotificationOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{visibleNotificationItems.length > 0 && <i>{Math.min(visibleNotificationItems.length, 9)}</i>}</button>{notificationOpen && <div className="popover notification-popover"><strong>Notifications</strong><small>{visibleNotificationItems.length} order alerts need attention</small>{visibleNotificationItems.slice(0, 5).map(({ order, alert, key }) => {
+            <div className="popover-anchor"><button className="top-icon-button notification-button" aria-label={`${unreadNotificationItems.length} unread notifications`} onClick={() => setNotificationOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationItems.length > 0 && <i>{Math.min(unreadNotificationItems.length, 9)}</i>}</button>{notificationOpen && <div className="popover notification-popover"><strong>Notifications</strong><small>{unreadNotificationItems.length} unread order alerts</small>{visibleNotificationItems.slice(0, 5).map(({ order, alert, key }) => {
               const label = order.number || 'Job order'
-              return <div className="notification-entry" key={key}>
-                <button className="notification-item-open" type="button" onClick={() => { setDrawerOrderId(order.id); setNotificationOpen(false) }}><span className="notification-dot" /><span className="notification-item-copy">{alert}<small>{label} · {order.customerName || 'Customer not set'}</small></span></button>
-                <button className="notification-dismiss" type="button" aria-label={`Dismiss ${alert.toLowerCase()} alert for ${label}`} onClick={() => setDismissedNotificationKeys((current) => new Set(current).add(key))}>×</button>
+              const isRead = readNotificationKeys.has(key)
+              return <div className={`notification-entry ${isRead ? 'is-read' : 'is-unread'}`} key={key}>
+                <button className="notification-item-open" type="button" onClick={() => { markNotificationRead(key); setDrawerOrderId(order.id); setNotificationOpen(false) }}><span className="notification-dot" /><span className="notification-item-copy">{alert}<small>{label} · {order.customerName || 'Customer not set'}</small></span></button>
               </div>
-            })}{!visibleNotificationItems.length && <p>You're all caught up.</p>}</div>}</div>
+            })}{!visibleNotificationItems.length && <p>You're all caught up.</p>}<button className="notification-view-all" type="button" onClick={() => { setPage('Notifications'); setNotificationOpen(false) }}>View all notifications</button></div>}</div>
             <div className="popover-anchor"><button className="profile-button" onClick={() => setProfileOpen((value) => !value)}><Avatar name={displayName} /><span><strong>{displayName}</strong><small>{role === 'admin' ? 'Admin' : 'Secretary'}</small></span></button>{profileOpen && <div className="popover profile-popover"><strong>{displayName}</strong><small>{role === 'admin' ? 'Administrator' : 'Secretary account'}</small><button className={`profile-theme-toggle ${darkMode ? 'is-on' : ''}`} aria-label={`Switch to ${darkMode ? 'light' : 'dark'} mode`} title={`Switch to ${darkMode ? 'light' : 'dark'} mode`} onClick={() => setDarkMode((value) => !value)}><span>Appearance</span><span className="theme-symbol" aria-hidden="true">{darkMode ? <svg viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" /></svg> : <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}</span></button><button onClick={() => { setPage('Settings'); setProfileOpen(false) }}>Account settings</button><button onClick={logout}>Sign out</button></div>}</div>
           </div>
         </header>
         <div className="page-content">
           <div key={page} className="page-transition">
-          {page === 'Dashboard' ? <DashboardPage workspace={workspace} loading={!cloudReady} error={dashboardLoadError} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
-            : page === 'Job Orders' ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onCancelOrder={cancelOrder} onUpdateOrders={updateMany} />
-              : <GenericPage page={page} workspace={workspace} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} role={role} onSaveSettings={saveSettings} />}
+          {!cloudReady || pageSkeletonVisible
+            ? <SecretaryPageSkeleton page={page} />
+            : page === 'Dashboard'
+              ? <DashboardPage workspace={workspace} loading={!cloudReady} error={dashboardLoadError} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
+              : page === 'Job Orders'
+                ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onCancelOrder={cancelOrder} onUpdateOrders={updateMany} />
+                : <GenericPage
+                  page={page}
+                  workspace={workspace}
+                  onOpenOrder={(order) => setDrawerOrderId(order.id)}
+                  onEditOrder={newOrder}
+                  role={role}
+                  onSaveSettings={saveSettings}
+                  notificationItems={visibleNotificationItems}
+                  notificationReadKeys={readNotificationKeys}
+                  onMarkNotificationRead={markNotificationRead}
+                  onMarkAllNotificationsRead={markAllNotificationsRead}
+                />}
           </div>
         </div>
       </main>
       {modalOrder !== undefined && <OrderModal key={modalOrder?.id || 'new-order'} order={modalOrder} workspace={workspace} role={role} onClose={() => setModalOrder(undefined)} onSave={saveOrder} onAddCustomer={addCustomer} />}
       {drawerOrder && <OrderDrawer order={drawerOrder} workspace={workspace} role={role} onClose={() => setDrawerOrderId('')} onEdit={(order) => newOrder(order)} onUpdateOrder={updateOrder} />}
-      {toast && <div className="toast-message" role="status">{toast}</div>}
+      <AppAlert message={toast} tone={toast.toLowerCase().includes('failed') || toast.toLowerCase().includes('unable') ? 'error' : 'success'} onClose={() => setToast('')} />
     </div>
   )
 }

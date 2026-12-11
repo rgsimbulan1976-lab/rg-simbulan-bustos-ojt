@@ -13,45 +13,55 @@ function json(body: unknown, status = 200) {
   })
 }
 
+// Module-level singleton clients - reused across invocations (warm starts)
+// This avoids the overhead of creating new Supabase clients on every request
+const supabaseUrl = Deno.env.get('SUPABASE_URL')!
+const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
+const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+
+const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } })
+
+function validateConfig(): Response | null {
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    return json({ success: false, error: 'Account service is not configured.' }, 500)
+  }
+  return null
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (request.method !== 'POST') return json({ success: false, error: 'Method not allowed.' }, 405)
 
-  try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-    if (!supabaseUrl || !serviceRoleKey) {
-      return json({ success: false, error: 'Account service is not configured.' }, 500)
-    }
+  const configError = validateConfig()
+  if (configError) return configError
 
+  try {
     const authHeader = request.headers.get('Authorization')
     if (!authHeader) return json({ success: false, error: 'Authentication required.' }, 401)
 
-    const callerClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+    const callerClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     })
     const { data: callerData, error: callerError } = await callerClient.auth.getUser()
     if (callerError || !callerData.user) return json({ success: false, error: 'Authentication required.' }, 401)
 
     const caller = callerData.user
-    const callerRole = caller.app_metadata?.role
-    if (callerRole !== 'admin') return json({ success: false, error: 'Only administrators can manage accounts.' }, 403)
-
-    const body = await request.json()
-    const action = String(body.action || '')
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    })
     const { data: callerAccount, error: callerAccountError } = await admin
       .from('app_accounts')
       .select('role,is_active,account_status')
       .eq('user_id', caller.id)
       .maybeSingle()
     if (callerAccountError) throw callerAccountError
+    // app_metadata is embedded in the access token and can be stale after an
+    // account-role update. app_accounts is the authoritative, active-account
+    // record, so use it for this server-side authorization check.
     if (!callerAccount || callerAccount.role !== 'admin'
       || !callerAccount.is_active || callerAccount.account_status !== 'active') {
-      return json({ success: false, error: 'An active administrator account is required.' }, 403)
+      return json({ success: false, error: 'Only active administrators can manage accounts.' }, 403)
     }
+
+    const body = await request.json()
+    const action = String(body.action || '')
 
     async function checkDepartmentAvailability(departmentIds: string[], excludeStaffId = '') {
       const requestedIds = [...new Set(departmentIds)]
@@ -172,7 +182,18 @@ Deno.serve(async (request) => {
         app_metadata: { role },
         user_metadata: { display_name: displayName },
       })
-      if (error) return json({ success: false, error: 'Unable to create account. The email may already be in use.' }, 400)
+      if (error) {
+        const authMessage = String(error.message || '').toLowerCase()
+        const emailExists = authMessage.includes('already')
+          || authMessage.includes('registered')
+          || authMessage.includes('duplicate')
+        return json({
+          success: false,
+          error: emailExists
+            ? 'An account already uses this email. Reactivate or edit the existing account, or use a different email.'
+            : 'Supabase could not create this account. Check the email and password, then try again.',
+        }, 400)
+      }
 
       const userId = data.user.id
       const { error: accountError } = await admin.from('app_accounts').upsert({
@@ -285,6 +306,15 @@ Deno.serve(async (request) => {
           .eq('staff_id', userId)
         if (assignmentError) throw assignmentError
         needsDepartment = !assignments?.length
+      }
+      if (!isActive && existing.user.app_metadata?.role === 'staff') {
+        const { error: assignmentError } = await admin.rpc('admin_set_staff_departments', {
+          p_staff_id: userId,
+          p_department_ids: [],
+          p_admin_id: caller.id,
+          p_reason: 'Staff account deactivated',
+        })
+        if (assignmentError) throw assignmentError
       }
       const { error: accountError } = await admin.from('app_accounts')
         .update({
@@ -422,7 +452,7 @@ Deno.serve(async (request) => {
       const userId = String(body.userId || '')
       if (!userId) return json({ success: false, error: 'Staff account is required.' }, 400)
 
-      const [accountResult, departmentsResult, ownershipResult, assignmentsResult] = await Promise.all([
+      const [accountResult, departmentsResult, ownershipResult, assignmentsResult, allAssignmentsResult] = await Promise.all([
         admin.from('app_accounts').select('user_id,email,display_name,role,account_status').eq('user_id', userId).maybeSingle(),
         admin.from('departments').select('id,name').eq('is_active', true).order('name'),
         admin.from('department_ownership_history')
@@ -430,8 +460,9 @@ Deno.serve(async (request) => {
           .eq('previous_staff_id', userId)
           .order('effective_at', { ascending: false }),
         admin.from('staff_departments').select('department_id').eq('staff_id', userId),
+        admin.from('staff_departments').select('staff_id,department_id'),
       ])
-      const error = accountResult.error || departmentsResult.error || ownershipResult.error || assignmentsResult.error
+      const error = accountResult.error || departmentsResult.error || ownershipResult.error || assignmentsResult.error || allAssignmentsResult.error
       if (error) throw error
       if (!accountResult.data || accountResult.data.role !== 'staff'
         || !['inactive', 'resigned'].includes(accountResult.data.account_status)) {
@@ -442,15 +473,9 @@ Deno.serve(async (request) => {
         ...(ownershipResult.data || []).map((row: { department_id: string }) => row.department_id),
         ...(assignmentsResult.data || []).map((row: { department_id: string }) => row.department_id),
       ])]
-      let occupiedDepartmentIds = new Set<string>()
-      if (departmentIds.length) {
-        const { data: occupiedAssignments, error: occupiedError } = await admin
-          .from('staff_departments')
-          .select('staff_id,department_id')
-          .in('department_id', departmentIds)
-        if (occupiedError) throw occupiedError
-        occupiedDepartmentIds = new Set((occupiedAssignments || []).map((row: { department_id: string }) => row.department_id))
-      }
+      const occupiedDepartmentIds = new Set((allAssignmentsResult.data || [])
+        .filter((row: { staff_id: string }) => row.staff_id !== userId)
+        .map((row: { department_id: string }) => row.department_id))
 
       return json({ success: true, preview: {
         previousStaff: {

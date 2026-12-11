@@ -1,13 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ORDER_STATUSES, compareOrders, formatDate, formatMoney, isOverdue, nextOrderNumber, todayISO } from '../secretary/data'
-import { saveCloudWorkspace } from '../secretary/supabaseStore'
-import { OrderModal as SecretaryOrderModal } from '../secretary/Dashboard'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { formatDate, formatMoney, isOverdue, nextOrderNumber, todayISO } from '../secretary/data'
+import { fetchCloudWorkspace, saveCloudWorkspace } from '../secretary/supabaseStore'
+import { OrderModal as SecretaryOrderModal, OrdersPage as SecretaryOrdersPage } from '../secretary/Dashboard'
+import { calculateOrderPricing } from '../shared/orderPricing'
+import { getPaymentStatus } from '../shared/paymentStatus'
 import useDashboardWorkspace from '../shared/useDashboardWorkspace'
 import AdminReports from './AdminReports'
 import DashboardAnalytics, { Skeleton, StatusBadge } from '../shared/DashboardAnalytics'
-import DateRangePicker from '../shared/DateRangePicker'
-import OrderActionMenu from '../shared/OrderActionMenu'
-import DepartmentWorkloadDashboard from './DepartmentWorkloadDashboard'
 
 const EMPTY_WORKSPACE = { orders: [], customers: [], activity: [], settings: {} }
 function makeId() {
@@ -19,7 +18,7 @@ function activityEntry(message) {
 }
 
 function dateValue(value) {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   return formatDate(String(value).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -27,7 +26,12 @@ function safeWorkspace(value) {
   return {
     ...EMPTY_WORKSPACE,
     ...(value || {}),
-    orders: Array.isArray(value?.orders) ? value.orders : [],
+    orders: Array.isArray(value?.orders)
+      ? value.orders.map((order) => ({
+        ...order,
+        paymentStatus: getPaymentStatus(order.total, order.deposit),
+      }))
+      : [],
     customers: Array.isArray(value?.customers) ? value.customers : [],
     activity: Array.isArray(value?.activity) ? value.activity : [],
   }
@@ -86,18 +90,18 @@ function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
       <span className="count-chip">{workspace.customers.length} customers</span>
     </header>
     <div className="customer-filter-bar" role="tablist" aria-label="Customer status filters">{totals.map(([status, total]) => <button key={status} className={customerFilter === status ? 'is-active' : ''} type="button" role="tab" aria-selected={customerFilter === status} onClick={() => setCustomerFilter(status)}>{status}<b>{total}</b></button>)}</div>
-    <div className={`customer-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>
+    <div className={`customer-grid customer-profile-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>
       {visibleCustomers.map((customer) => {
         const orders = customerOrdersFor(workspace, customer)
         const status = customerStatusFor(orders)
         const initials = String(customer.name || '?').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()
         const total = orders.reduce((sum, order) => sum + Number(order.total || 0), 0)
-        return <article className="surface-card customer-card" key={customer.id}>
-          <div className="customer-card-header"><span className="avatar">{initials}</span><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></div>
+        return <article className="surface-card customer-card staff-card" key={customer.id}>
+          <div className="customer-card-header staff-card-header"><span className="avatar">{initials}</span><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></div>
           <h3>{customer.name || 'Unnamed customer'}</h3>
-          <p>{customer.email || '—'}</p><p>{customer.phone || '—'}</p><small>{customer.address || '—'}</small>
+          <p>{customer.email || 'â€”'}</p><p>{customer.phone || 'â€”'}</p><small>{customer.address || 'â€”'}</small>
           <div className="customer-card-foot"><span>{orders.length} {orders.length === 1 ? 'order' : 'orders'}</span><b>{formatMoney(total)}</b></div>
-          <button className="button button-small customer-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
+          <button className="button button-small customer-card-open staff-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
         </article>
       })}
       {!visibleCustomers.length && <div className="admin-empty"><strong>No {customerFilter.toLowerCase()} customers</strong><span>Try another customer status.</span></div>}
@@ -145,7 +149,7 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
   return <div className="content-page customer-detail-page admin-customer-detail">
     <header className="page-header">
       <div><p className="eyebrow">CUSTOMER RECORD</p><h1>{customer.name || 'Unnamed customer'}</h1><p className="muted">Customer information and job-order history.</p></div>
-      <button className="button customer-back-button" type="button" onClick={onBack}>← Back to customers</button>
+      <button className="button customer-back-button" type="button" onClick={onBack}>â† Back to customers</button>
     </header>
     <div className="customer-detail-tabs" role="tablist" aria-label={`${customer.name || 'Customer'} details`}>
       {tabs.map((tab) => <button key={tab.key} id={`${idPrefix}-${tab.key}-tab`} className={activeTab === tab.key ? 'is-active' : ''} type="button" role="tab" aria-selected={activeTab === tab.key} aria-controls={`${idPrefix}-${tab.key === 'info' ? 'info' : 'orders'}-panel`} onClick={() => { setActiveTab(tab.key); if (tab.key === 'archive') setArchiveFilter('all') }}>{tab.label}{tab.count !== undefined && <b>{tab.count}</b>}</button>)}
@@ -155,15 +159,15 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
       <header className="customer-section-heading"><div><p className="eyebrow">CUSTOMER PROFILE</p><h2>Information</h2></div><button className="button button-small" type="button" onClick={onEdit}>Edit customer</button></header>
       <dl className="customer-info-grid">
         <div><dt>Status</dt><dd><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></dd></div>
-        <div><dt>Email</dt><dd>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : '—'}</dd></div>
-        <div><dt>Phone</dt><dd>{customer.phone ? <a href={`tel:${String(customer.phone).replace(/[^\d+]/g, '')}`}>{customer.phone}</a> : '—'}</dd></div>
-        <div><dt>City</dt><dd>{city || '—'}</dd></div>
+        <div><dt>Email</dt><dd>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : 'â€”'}</dd></div>
+        <div><dt>Phone</dt><dd>{customer.phone ? <a href={`tel:${String(customer.phone).replace(/[^\d+]/g, '')}`}>{customer.phone}</a> : 'â€”'}</dd></div>
+        <div><dt>City</dt><dd>{city || 'â€”'}</dd></div>
       </dl>
-      <button className="button customer-info-toggle" type="button" aria-expanded={showMoreInfo} aria-controls={`${idPrefix}-more-info`} onClick={() => setShowMoreInfo((expanded) => !expanded)}><span>{showMoreInfo ? 'Show less' : 'Show more details'}</span><b aria-hidden="true">{showMoreInfo ? '−' : '+'}</b></button>
+      <button className="button customer-info-toggle" type="button" aria-expanded={showMoreInfo} aria-controls={`${idPrefix}-more-info`} onClick={() => setShowMoreInfo((expanded) => !expanded)}><span>{showMoreInfo ? 'Show less' : 'Show more details'}</span><b aria-hidden="true">{showMoreInfo ? 'âˆ’' : '+'}</b></button>
       <div id={`${idPrefix}-more-info`} className="customer-info-more" hidden={!showMoreInfo}>
-        <div><h3>Full address</h3><p>{address || '—'}</p></div>
-        <div><h3>Notes</h3><p className="customer-note-value">{notes || '—'}</p></div>
-        <div><h3>Customer since</h3><p>{since ? formatDate(String(since).slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : '—'}</p></div>
+        <div><h3>Full address</h3><p>{address || 'â€”'}</p></div>
+        <div><h3>Notes</h3><p className="customer-note-value">{notes || 'â€”'}</p></div>
+        <div><h3>Customer since</h3><p>{since ? formatDate(String(since).slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : 'â€”'}</p></div>
       </div>
     </section>
 
@@ -172,12 +176,12 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
       {activeTab === 'archive' && <div className="customer-archive-filters" role="group" aria-label="Filter archived orders">{[['all', 'All'], ['done', 'Done'], ['cancelled', 'Cancelled']].map(([filter, label]) => <button key={filter} type="button" className={archiveFilter === filter ? 'is-active' : ''} aria-pressed={archiveFilter === filter} onClick={() => setArchiveFilter(filter)}>{label}<b>{archiveCounts[filter]}</b></button>)}</div>}
       {displayedOrders.length ? <div className="customer-order-list">{displayedOrders.map((order) => <article className="customer-order-row" key={order.id}>
         <div className="customer-order-summary">
-          <div className="customer-order-identity"><strong className="customer-order-number">{order.number || '—'}</strong><span>{dateValue(order.createdAt)}</span></div>
+          <div className="customer-order-identity"><strong className="customer-order-number">{order.number || 'â€”'}</strong><span>{dateValue(order.createdAt)}</span></div>
           {orderStatus(order)}
           <strong className="customer-order-total">{formatMoney(Number(order.total || 0))}</strong>
           <button className="button button-small" type="button" onClick={() => onViewOrder(order)}>View details</button>
         </div>
-      </article>)}</div> : <div className="empty-state"><span className="empty-icon">⌕</span><strong>{activeTab === 'active' ? 'No active orders' : 'No archived orders yet'}</strong></div>}
+      </article>)}</div> : <div className="empty-state"><span className="empty-icon">âŒ•</span><strong>{activeTab === 'active' ? 'No active orders' : 'No archived orders yet'}</strong></div>}
       <div className="customer-order-list-footer"><p>Showing {displayedOrders.length} of {displayedOrders.length} orders</p></div>
       {activeTab === 'active' && <div className="customer-active-subtotal"><span>Subtotal (all active orders)</span><strong>{formatMoney(activeOrders.reduce((sum, order) => sum + Number(order.total || 0), 0))}</strong></div>}
     </section>
@@ -205,7 +209,7 @@ function AdminOverview({ workspace, accounts, loading = false, error = '' }) {
     ['customers', 'Customers', workspace.customers.length, 'Customer records'],
     ['team', 'Team', <>{activeStaff}<span> / {accounts.length}</span></>, 'Active staff / total accounts'],
   ]
-  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note]) => <article key={icon}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? '—' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}</article>)}</section>
+  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note]) => <article key={icon}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? 'â€”' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}</article>)}</section>
 }
 
 function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
@@ -219,10 +223,10 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
 
       <section className="admin-dashboard-bottom">
         <section className="admin-panel admin-dashboard-orders">
-          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all →</button></div>
+          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all â†’</button></div>
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Job order</th><th>Customer</th><th>Due date</th><th>Status</th></tr></thead>
-            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || '—'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || '—'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
+            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || 'â€”'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || 'â€”'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
               {!recentOrders.length && <tr><td colSpan="4"><div className="admin-empty">No job orders yet.</div></td></tr>}
             </tbody>
           </table></div>
@@ -241,121 +245,14 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
 export default function AdminRecords({ page, accounts, onNotice, onNavigate, onWorkspaceChange }) {
   const { workspace, setWorkspace, loading, loadError } = useDashboardWorkspace(EMPTY_WORKSPACE, safeWorkspace)
   const [saving, setSaving] = useState(false)
-  const [search, setSearch] = useState('')
-  const [orderStatus, setOrderStatus] = useState('All statuses')
-  const [paymentFilter, setPaymentFilter] = useState('All payments')
-  const [staffFilter, setStaffFilter] = useState('All staff')
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
-  const [sortBy, setSortBy] = useState('dueDate')
-  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
-  const [draftFilters, setDraftFilters] = useState({
-    orderStatus: 'All statuses', paymentFilter: 'All payments', staffFilter: 'All staff', fromDate: '', toDate: '', sortBy: 'dueDate',
-  })
-  const [ordersPage, setOrdersPage] = useState(1)
-  const [selectedOrderIds, setSelectedOrderIds] = useState([])
   const [recordModal, setRecordModal] = useState('')
   const [recordForm, setRecordForm] = useState({})
   const [formErrors, setFormErrors] = useState({})
   const [viewOrder, setViewOrder] = useState(null)
-  const filterMenuRef = useRef(null)
 
   useEffect(() => {
     if (!loading && !loadError) onWorkspaceChange?.(workspace)
   }, [loadError, loading, onWorkspaceChange, workspace])
-
-  useEffect(() => {
-    if (!isFilterMenuOpen) return undefined
-    const closeMenu = (event) => {
-      if (event.type === 'keydown' && event.key === 'Escape') setIsFilterMenuOpen(false)
-      if (event.type === 'pointerdown' && !filterMenuRef.current?.contains(event.target)) setIsFilterMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', closeMenu)
-    document.addEventListener('keydown', closeMenu)
-    return () => {
-      document.removeEventListener('pointerdown', closeMenu)
-      document.removeEventListener('keydown', closeMenu)
-    }
-  }, [isFilterMenuOpen])
-
-  const openFilterMenu = () => {
-    setDraftFilters({ orderStatus, paymentFilter, staffFilter, fromDate, toDate, sortBy })
-    setIsFilterMenuOpen(true)
-  }
-
-  const applyFilters = () => {
-    setOrderStatus(draftFilters.orderStatus)
-    setPaymentFilter(draftFilters.paymentFilter)
-    setStaffFilter(draftFilters.staffFilter)
-    setFromDate(draftFilters.fromDate)
-    setToDate(draftFilters.toDate)
-    setSortBy(draftFilters.sortBy)
-    setOrdersPage(1)
-    setIsFilterMenuOpen(false)
-  }
-
-  const resetFilters = () => {
-    const clearedFilters = { orderStatus: 'All statuses', paymentFilter: 'All payments', staffFilter: 'All staff', fromDate: '', toDate: '', sortBy: 'dueDate' }
-    setDraftFilters(clearedFilters)
-    setOrderStatus(clearedFilters.orderStatus)
-    setPaymentFilter(clearedFilters.paymentFilter)
-    setStaffFilter(clearedFilters.staffFilter)
-    setFromDate(clearedFilters.fromDate)
-    setToDate(clearedFilters.toDate)
-    setSortBy(clearedFilters.sortBy)
-    setOrdersPage(1)
-  }
-
-  const filteredOrders = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return workspace.orders.filter((order) => {
-      const matchesSearch = !query || [
-        order.number, order.customerName, order.service, order.description, order.currentDepartment,
-      ].some((value) => String(value || '').toLowerCase().includes(query))
-      return !order.isDraft
-        && matchesSearch
-        && (orderStatus === 'All statuses' || order.status === orderStatus || (orderStatus === 'Overdue' && isOverdue(order)))
-        && (paymentFilter === 'All payments' || order.paymentStatus === paymentFilter)
-        && (staffFilter === 'All staff' || order.assignedTo === staffFilter)
-        && (!fromDate || String(order.dueDate || '') >= fromDate)
-        && (!toDate || String(order.dueDate || '') <= toDate)
-    }).sort((left, right) => compareOrders(left, right, sortBy))
-  }, [workspace.orders, search, orderStatus, paymentFilter, staffFilter, fromDate, toDate, sortBy])
-  const orderPageSize = 10
-  const orderPages = Math.max(1, Math.ceil(filteredOrders.length / orderPageSize))
-  const visibleOrders = filteredOrders.slice((ordersPage - 1) * orderPageSize, ordersPage * orderPageSize)
-
-  useEffect(() => {
-    setOrdersPage(1)
-  }, [search, orderStatus, paymentFilter, staffFilter, fromDate, toDate])
-
-  function toggleOrderSelection(id) {
-    setSelectedOrderIds((current) => current.includes(id)
-      ? current.filter((entry) => entry !== id)
-      : [...current, id])
-  }
-
-  function exportOrdersCsv() {
-    const fields = ['Order #', 'Customer', 'Service', 'Created', 'Due date', 'Current department', 'Status', 'Payment status', 'Total', 'Balance']
-    const rows = filteredOrders.map((order) => [
-      order.number,
-      order.customerName,
-      order.service,
-      order.createdAt,
-      order.dueDate,
-      order.currentDepartment || '',
-      order.status,
-      order.paymentStatus,
-      order.total,
-      Math.max(0, Number(order.total || 0) - Number(order.deposit || 0)),
-    ])
-    const csv = [fields, ...rows].map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\n')
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-    link.download = 'job-orders.csv'
-    link.click()
-    URL.revokeObjectURL(link.href)
-  }
 
   function openOrder(order = null) {
     setFormErrors({})
@@ -399,14 +296,14 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
         paymentStatus: 'Unpaid',
         paymentMethod: '',
         discount: 0,
+        discountPercent: 0,
         total: '',
-        deposit: '0',
+        deposit: '',
         dueDate: todayISO(),
-        dueTime: '16:00',
         currentDepartment: '',
         assignedDepartments: [],
         createdAt: todayISO(),
-        lineItems: [{ quantity: 1, unit: '', item: '', unitPrice: 0 }],
+        lineItems: [{ quantity: 1, unit: '', item: '', unitPrice: '' }],
         history: [],
         paymentHistory: [],
       })
@@ -414,9 +311,11 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
     setRecordModal('order')
   }
 
-  function cancelOrder(order) {
-    if (['Completed', 'Cancelled'].includes(order.status) || !window.confirm(`Cancel ${order.number}?`)) return
-    const reason = window.prompt('Why is this job order being cancelled?')
+  function cancelOrder(order, cancellationReason = '') {
+    if (['Completed', 'Cancelled'].includes(order.status)) return
+    let reason = cancellationReason
+    if (!reason && !window.confirm(`Cancel ${order.number}?`)) return
+    if (!reason) reason = window.prompt('Why is this job order being cancelled?') || ''
     if (!reason?.trim()) return
     const quantity = Number(order.quantity) || 1
     const lineItems = Array.isArray(order.lineItems) && order.lineItems.length
@@ -521,8 +420,11 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
     }))
     const service = savedLineItems.map((item) => item.item).filter(Boolean).join(', ')
     const subtotal = savedLineItems.reduce((sum, item) => sum + Math.max(0, item.quantity) * item.unitPrice, 0)
-    const discount = Number(source.discount) || 0
-    const total = Math.max(0, subtotal - discount)
+    const discountPercent = source.discountPercent === undefined
+      ? (Number(source.discount) > 0 ? '' : 0)
+      : source.discountPercent
+    const pricing = calculateOrderPricing(subtotal, discountPercent, source.discount)
+    const { discountAmount: discount, vatRate, vatAmount, grossTotal: total } = pricing
     if (!String(source.number || '').trim()) errors.number = 'Job order number is required.'
     if (!String(source.customerName || '').trim()) errors.customerName = 'Customer name is required.'
     if (!service) errors.service = 'Add at least one job item.'
@@ -553,10 +455,13 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       lineItems: savedLineItems,
       quantity: savedLineItems.reduce((sum, item) => sum + item.quantity, 0),
       unit: savedLineItems[0]?.unit || '',
-      price: subtotal,
+      price: pricing.itemSubtotal,
       discount,
+      vatRate,
+      vatAmount,
       total,
       deposit: Number(source.deposit) || 0,
+      paymentStatus: getPaymentStatus(total, source.deposit),
       currentDepartment: nextDepartment || initialDepartment,
       assignedDepartments: route,
       createdAt: existing?.createdAt || source.createdAt || todayISO(),
@@ -604,66 +509,36 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
   const heading = page === 'Job Orders' ? ['Job orders', '']
     : page === 'Customers' ? ['Customers', 'View and manage customer records in the shared workspace.']
       : page === 'Reports' ? ['Generate reports', 'Choose records, date range, filters, and columns for your report.']
-        : page === 'Department Workload' ? ['Department workload', 'Live workload, overdue tasks, quality reviews, and schedule by department.']
         : page === 'Dashboard' ? ['Dashboard', 'System overview across user accounts and shared Job Order records.']
-        : [page, 'Review administrative workspace information.']
+          : [page, 'Review administrative workspace information.']
+  const secretaryOrdersWorkspace = useMemo(() => ({
+    ...workspace,
+    staff: accounts
+      .filter((account) => account.role === 'staff')
+      .map((account) => ({ id: account.id, name: account.displayName || account.email })),
+  }), [accounts, workspace])
 
   if ((loading || loadError) && page === 'Dashboard') return <div className="page-content admin-page"><AdminOverview workspace={workspace} accounts={accounts} loading={loading} error={loadError} /><DashboardAnalytics orders={[]} loading={loading} error={loadError} onStatus={() => {}} /></div>
   if (loading) return <div className="page-content admin-page"><div className="admin-empty">Loading shared workspace...</div></div>
   if (loadError) return <div className="page-content admin-page"><div className="admin-notice error" role="alert">{loadError}</div></div>
 
   return (
-    <div className={`page-content admin-page ${page === 'Customers' ? 'page-transition' : ''} ${page === 'Job Orders' ? 'content-page admin-orders-page' : ''}`}>
-      {page !== 'Customers' && <header className={page === 'Job Orders' ? 'page-header' : 'admin-header'}>
-        <div><span className={page === 'Job Orders' ? 'eyebrow' : 'admin-eyebrow'}>{page === 'Job Orders' ? 'ORDER MANAGEMENT' : 'ADMINISTRATION'}</span><h1>{heading[0]}</h1>{heading[1] && <p className={page === 'Job Orders' ? 'muted' : ''}>{heading[1]}</p>}</div>
+    <div className={page === 'Job Orders' ? 'admin-orders-page' : `page-content admin-page ${page === 'Customers' ? 'page-transition' : ''}`}>
+      {page !== 'Customers' && page !== 'Job Orders' && <header className="admin-header">
+        <div><span className="admin-eyebrow">ADMINISTRATION</span><h1>{heading[0]}</h1>{heading[1] && <p>{heading[1]}</p>}</div>
       </header>}
 
       {page === 'Dashboard' && (
-        <AdminDashboard workspace={workspace} accounts={accounts} onNavigate={onNavigate} onStatus={(status) => { setOrderStatus(status); onNavigate('Job Orders') }} />
+        <AdminDashboard workspace={workspace} accounts={accounts} onNavigate={onNavigate} onStatus={() => onNavigate('Job Orders')} />
       )}
 
-      {page === 'Job Orders' && (
-        <section className="surface-card orders-page-card">
-          <div className="filter-toolbar">
-            <label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search job orders" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, customer or service" /></label>
-            <div className="order-sort-menu" ref={filterMenuRef}>
-              <button className="order-sort-trigger" type="button" aria-expanded={isFilterMenuOpen} aria-controls="order-sort-panel" onClick={() => isFilterMenuOpen ? setIsFilterMenuOpen(false) : openFilterMenu()}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg><span>Sort &amp; filter</span><svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg></button>
-              {isFilterMenuOpen && <div className="order-sort-panel" id="order-sort-panel">
-                <label>Sort by<select aria-label="Sort orders" value={draftFilters.sortBy} onChange={(event) => setDraftFilters((current) => ({ ...current, sortBy: event.target.value }))}><option value="dueDate">Due date</option><option value="createdAt">Created</option><option value="number">Order number</option><option value="status">Status</option></select></label>
-                <label>Status<select aria-label="Filter by status" value={draftFilters.orderStatus} onChange={(event) => setDraftFilters((current) => ({ ...current, orderStatus: event.target.value }))}><option>All statuses</option>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select></label>
-                <label>Payment<select aria-label="Filter by payment" value={draftFilters.paymentFilter} onChange={(event) => setDraftFilters((current) => ({ ...current, paymentFilter: event.target.value }))}><option>All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label>
-                <label>Staff<select aria-label="Filter by staff" value={draftFilters.staffFilter} onChange={(event) => setDraftFilters((current) => ({ ...current, staffFilter: event.target.value }))}><option>All staff</option>{accounts.filter((account) => account.role === 'staff').map((account) => <option value={account.id} key={account.id}>{account.displayName || account.email}</option>)}</select></label>
-                <DateRangePicker fromDate={draftFilters.fromDate} toDate={draftFilters.toDate} formatDate={dateValue} onChange={(nextFromDate, nextToDate) => setDraftFilters((current) => ({ ...current, fromDate: nextFromDate, toDate: nextToDate }))} />
-                <div className="order-sort-actions"><button className="button button-quiet" type="button" onClick={resetFilters}>Reset</button><button className="button button-primary" type="button" onClick={applyFilters}>Apply</button></div>
-              </div>}
-            </div>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table orders-table">
-              <thead><tr><th><input type="checkbox" aria-label="Select all orders on page" checked={visibleOrders.length > 0 && visibleOrders.every((order) => selectedOrderIds.includes(order.id))} onChange={(event) => setSelectedOrderIds(event.target.checked ? [...new Set([...selectedOrderIds, ...visibleOrders.map((order) => order.id)])] : selectedOrderIds.filter((id) => !visibleOrders.some((order) => order.id === id)))} /></th><th>Order #</th><th>Customer</th><th>Service / Job</th><th>Created</th><th>Due date</th><th>Current department</th><th>Status</th><th>Payment</th><th>Total</th><th>Actions</th></tr></thead>
-              <tbody>{visibleOrders.map((order) => {
-                const overdue = isOverdue(order)
-                const displayStatus = overdue ? 'Overdue' : order.status === 'Completed' ? 'Finished' : order.status || 'New'
-                return <tr key={order.id}>
-                  <td><input type="checkbox" aria-label={`Select ${order.number}`} checked={selectedOrderIds.includes(order.id)} onChange={() => toggleOrderSelection(order.id)} /></td>
-                  <td><button className="link-button" type="button" onClick={() => setViewOrder(order)}>{order.number || '—'}</button></td>
-                  <td>{order.customerName || '—'}</td><td>{order.service || '—'}</td>
-                  <td>{formatDate(order.createdAt)}</td>
-                  <td className={overdue ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td>
-                  <td>{order.currentDepartment || <span className="muted">Not routed</span>}</td>
-                  <td><StatusBadge status={overdue ? 'Overdue' : order.status || 'New'} label={displayStatus} /></td>
-                  <td><span className={`payment-pill payment-${String(order.paymentStatus || 'Unpaid').toLowerCase()}`}>{order.paymentStatus || 'Unpaid'}</span></td>
-                  <td>{formatMoney(order.total)}</td>
-                  <td><OrderActionMenu onView={() => setViewOrder(order)} onEdit={() => openOrder(order)} onCancel={() => cancelOrder(order)} canCancel={!['Completed', 'Cancelled'].includes(order.status)} /></td>
-                </tr>
-              })}
-              {!visibleOrders.length && <tr><td colSpan="11"><div className="empty-state"><span className="empty-icon">⌕</span><strong>No orders match these filters</strong><p>Try clearing some filters or create a new order.</p></div></td></tr>}</tbody>
-            </table>
-          </div>
-          <div className="pagination"><span>Showing {filteredOrders.length ? (ordersPage - 1) * orderPageSize + 1 : 0}–{Math.min(ordersPage * orderPageSize, filteredOrders.length)} of {filteredOrders.length}</span><div><button className="button button-small" type="button" disabled={ordersPage <= 1} onClick={() => setOrdersPage((current) => current - 1)}>Previous</button><span>Page {ordersPage} of {orderPages}</span><button className="button button-small" type="button" disabled={ordersPage >= orderPages} onClick={() => setOrdersPage((current) => current + 1)}>Next</button></div></div>
-        </section>
-      )}
-
+      {page === 'Job Orders' && <SecretaryOrdersPage
+        workspace={secretaryOrdersWorkspace}
+        onOpenOrder={setViewOrder}
+        onEditOrder={openOrder}
+        onCancelOrder={cancelOrder}
+        showCreateAction={false}
+      />}
       {page === 'Customers' && (
         <AdminCustomersPage workspace={workspace} onEditCustomer={openCustomer} onViewOrder={setViewOrder} />
       )}
@@ -672,25 +547,10 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
         <AdminReports accounts={accounts} workspace={workspace} onViewOrder={setViewOrder} />
       )}
 
-      {page === 'Department Workload' && (
-        <DepartmentWorkloadDashboard
-          onViewOrder={(order) => {
-            const workspaceOrder = workspace.orders.find((entry) => entry.id === order.id)
-            if (workspaceOrder) setViewOrder(workspaceOrder)
-            else onNotice('This Job Order is no longer available in the shared workspace. Refresh and try again.', 'error')
-          }}
-          onEditOrder={(order) => {
-            const workspaceOrder = workspace.orders.find((entry) => entry.id === order.id)
-            if (workspaceOrder) openOrder(workspaceOrder)
-            else onNotice('This Job Order is no longer available in the shared workspace. Refresh and try again.', 'error')
-          }}
-        />
-      )}
-
       {recordModal === 'customer' && (
         <div className="modal-backdrop" role="presentation">
           <section className="admin-modal admin-record-modal" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
-            <div className="modal-header"><div><span>CUSTOMER RECORD</span><h2 id="record-modal-title">{workspace.customers.some((customer) => customer.id === recordForm.id) ? 'Edit customer' : 'Add customer'}</h2></div><button type="button" aria-label="Close dialog" onClick={() => setRecordModal('')}>×</button></div>
+            <div className="modal-header"><div><span>CUSTOMER RECORD</span><h2 id="record-modal-title">{workspace.customers.some((customer) => customer.id === recordForm.id) ? 'Edit customer' : 'Add customer'}</h2></div><button type="button" aria-label="Close dialog" onClick={() => setRecordModal('')}>Ã—</button></div>
             <form onSubmit={submitCustomer}>
               <div className="admin-form-grid">
                 <label><span>Customer name</span><input autoFocus value={recordForm.name || ''} onChange={(event) => setField('name', event.target.value)} />{formErrors.name && <small className="field-error">{formErrors.name}</small>}</label>

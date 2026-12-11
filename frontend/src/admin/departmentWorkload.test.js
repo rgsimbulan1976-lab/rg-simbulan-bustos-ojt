@@ -39,7 +39,7 @@ test('department and due-date filters apply before workload metrics', () => {
   assert.equal(result.departments[0].staff[0].activeSteps, 1)
 })
 
-test('completed steps without approval are counted as waiting for quality review', () => {
+test('completed steps are finished without a separate approval state', () => {
   const result = calculateDepartmentWorkload({
     orders: [{ order_id: 'review', status: 'In Progress', due_date: '2026-01-10' }],
     steps: [
@@ -47,6 +47,6 @@ test('completed steps without approval are counted as waiting for quality review
       { order_id: 'review', department_id: 'paint', status: 'Completed', approved_at: '2026-01-10T10:00:00Z' },
     ],
   })
-  assert.equal(result.metrics.awaitingReviewOrders, 1)
-  assert.equal(result.reviewSteps.length, 1)
+  assert.equal(result.departments.reduce((sum, department) => sum + department.completed, 0), 2)
+  assert.equal('reviewSteps' in result, false)
 })

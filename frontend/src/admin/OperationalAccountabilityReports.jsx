@@ -62,13 +62,11 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
   )
   const activeWorkload = aggregate.staff.map((staff) => staff.current_workload)
   const metrics = [
-    ['Approved production steps', sum(performanceRows || [], 'completed_steps')],
     ['Pending assignments', sum(activeWorkload, 'pending_assignments')],
     ['In progress', sum(activeWorkload, 'in_progress_assignments')],
     ['Paused for dependency', sum(activeWorkload, 'paused_assignments')],
     ['Needs redo', sum(activeWorkload, 'needs_redo_assignments')],
     ['Overdue assignments', sum(activeWorkload, 'overdue_assignments')],
-    ['Waiting for quality review', sum(activeWorkload, 'awaiting_review_assignments')],
     ['Recorded rework events', sum(performanceRows || [], 'rework_events')],
   ]
 
@@ -180,19 +178,17 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
   function exportPerformance() {
     if (!performanceRows) return
     downloadCsv('staff-performance.csv', [[
-      'Staff', 'Department', 'Approved steps', 'Pending', 'In progress',
-      'Paused', 'Needs redo', 'Overdue', 'Awaiting quality review',
+      'Staff', 'Department', 'Pending', 'In progress',
+      'Paused', 'Needs redo', 'Overdue',
       'Rework events', 'Active time', 'Average active step time',
     ], ...aggregate.staff.map((row) => [
       row.staff_name,
       row.departments,
-      row.completed_steps,
       row.current_workload.pending_assignments,
       row.current_workload.in_progress_assignments,
       row.current_workload.paused_assignments,
       row.current_workload.needs_redo_assignments,
       row.current_workload.overdue_assignments,
-      row.current_workload.awaiting_review_assignments,
       row.rework_events,
       row.active_data_available ? formatDurationSeconds(row.active_seconds) : '—',
       formatDurationSeconds(row.average_active_seconds),
@@ -271,7 +267,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
         </header>
         {aggregate.departments.length ? <div className="accountability-department-chart">
           {aggregate.departments.map((department) => <div className="accountability-department-row" key={department.department_id}>
-            <div><strong>{department.department_name}</strong><small>{department.staff_count} staff · {department.completed_steps} approved steps · {department.current_assignments} current assignments</small></div>
+            <div><strong>{department.department_name}</strong><small>{department.staff_count} staff · {department.current_assignments} current assignments</small></div>
             <ReportBar value={department.current_assignments} max={maxDepartmentLoad} label={`${department.department_name} current workload`} />
           </div>)}
         </div> : <p className="accountability-empty">No staff performance events or current assignments match these filters.</p>}
@@ -282,16 +278,16 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
           <button className="button button-small" type="button" onClick={exportPerformance}>Download CSV</button>
         </header>
         <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Staff</th><th>Department</th><th>Approved steps</th><th>Pending</th><th>In progress</th><th>Paused</th><th>Needs redo</th><th>Overdue</th><th>Quality review</th><th>Rework events</th><th>Active time</th><th>Avg. active step</th></tr></thead>
+          <thead><tr><th>Staff</th><th>Department</th><th>Pending</th><th>In progress</th><th>Paused</th><th>Needs redo</th><th>Overdue</th><th>Rework events</th><th>Active time</th><th>Avg. active step</th></tr></thead>
           <tbody>{aggregate.staff.map((row) => <tr key={row.staff_id}>
-            <td>{row.staff_name}</td><td>{row.departments}</td><td>{row.completed_steps}</td>
+            <td>{row.staff_name}</td><td>{row.departments}</td>
             <td>{row.current_workload.pending_assignments}</td><td>{row.current_workload.in_progress_assignments}</td>
             <td>{row.current_workload.paused_assignments}</td><td>{row.current_workload.needs_redo_assignments}</td>
-            <td>{row.current_workload.overdue_assignments}</td><td>{row.current_workload.awaiting_review_assignments}</td>
+            <td>{row.current_workload.overdue_assignments}</td>
             <td>{row.rework_events}</td><td>{row.active_data_available ? formatDurationSeconds(row.active_seconds) : '—'}</td>
             <td>{formatDurationSeconds(row.average_active_seconds)}</td>
           </tr>)}
-          {!aggregate.staff.length && <tr><td colSpan="12">No staff records match these filters.</td></tr>}</tbody>
+          {!aggregate.staff.length && <tr><td colSpan="10">No staff records match these filters.</td></tr>}</tbody>
         </table></div>
       </section>
     </>}
@@ -301,7 +297,6 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
         {[
           ['Overdue Job Orders', delayReport.overdue_job_orders],
           ['Delayed production steps', delayReport.delayed_production_steps],
-          ['Waiting for quality approval', delayReport.jobs_waiting_quality_approval],
           ['Waiting for assignment', delayReport.jobs_waiting_assignment],
           ['Waiting for reassignment', delayReport.jobs_waiting_reassignment],
           ['Average active step time', formatDurationSeconds(delayReport.average_active_step_seconds)],

@@ -64,6 +64,8 @@
 .admin-page .orders-page-card .filter-toolbar .search-field input { min-height:42px; padding:0; font-size:.72rem; }
 .admin-page .orders-page-card .order-sort-panel select { min-height:36px; padding:0 9px; font-size:.68rem; }
 .admin-orders-page .bulk-toolbar { display:none; }
+.admin-orders-page { width:100%; min-width:0; }
+.admin-orders-page > .content-page { box-sizing:border-box; width:100%; max-width:none; min-width:0; padding:24px 30px 40px; }
 .admin-header-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .records-toolbar { margin-bottom:12px; border:1px solid var(--line,#e2e7e4); border-radius:12px; background:var(--surface,#fff); }
 .records-toolbar .admin-search { min-width:220px; }
@@ -83,7 +85,7 @@
 .order-action-list button.danger:hover { background:#fff1f1; }
 .order-action-icon { flex:0 0 14px; width:14px; height:14px; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:1.7; }
 .admin-orders-page .orders-table .order-action-trigger:focus-visible,.admin-orders-page .orders-table .order-action-list button:focus-visible { outline:3px solid color-mix(in srgb,var(--green,#176d43) 30%,transparent); outline-offset:2px; }
-.admin-orders-page .filter-toolbar { grid-template-columns:minmax(220px,320px) auto; justify-content:start; }
+.admin-orders-page .filter-toolbar { grid-template-columns:minmax(220px,320px) auto; justify-content:end; }
 .admin-orders-page .filter-toolbar>* { min-width:0; }
 .admin-orders-page .order-sort-menu { position:relative; }
 .admin-orders-page .order-sort-trigger { display:inline-flex; min-height:42px; align-items:center; justify-content:center; gap:8px; padding:0 12px; border:1px solid var(--line-strong,#d3ded7); border-radius:9px; background:var(--surface,#fff); color:var(--text,#17241d); cursor:pointer; font-size:.72rem; font-weight:750; letter-spacing:.01em; user-select:none; transition:border-color .15s ease,background .15s ease,box-shadow .15s ease,color .15s ease; }
@@ -116,6 +118,8 @@
 }
 @media (max-width:650px) {
   .admin-orders-page .filter-toolbar { grid-template-columns:minmax(0,1fr) auto; padding:11px; }
+  .admin-orders-page .filter-toolbar .search-field { grid-column:1/-1; }
+  .admin-orders-page .filter-toolbar .order-sort-menu { grid-column:2; justify-self:end; }
   .admin-orders-page .order-sort-panel { right:0; grid-template-columns:1fr; }
 }
 .admin-reports-page { min-width:0; align-content:start; }
@@ -280,11 +284,15 @@
 /* Dashboard overview */
 .admin-page .admin-metrics { gap:16px; margin-bottom:24px; }
 .admin-page .admin-metrics article { position:relative; min-height:145px; align-content:space-between; gap:4px; padding:20px 22px; overflow:hidden; animation:dashboard-enter .36s cubic-bezier(.2,.7,.25,1) backwards; }
+.admin-page .admin-metrics article::before { position:absolute; inset:0 auto 0 0; width:4px; content:""; background:var(--green,#176d43); }
 .admin-page .admin-metrics article:nth-child(2) { animation-delay:.06s; }
 .admin-page .admin-metrics article:nth-child(3) { animation-delay:.12s; }
 .admin-page .admin-metrics article:nth-child(4) { animation-delay:.18s; }
 .admin-page .admin-metrics article:hover { transform:translateY(-3px); box-shadow:0 12px 28px rgba(25,60,42,.1); }
 .admin-page .admin-metrics article:nth-child(2) { border-top:3px solid #ce8b62; }
+.admin-page .admin-metrics article:nth-child(2)::before { background:#ce8b62; }
+.admin-page .admin-metrics article:nth-child(3)::before { background:#2585a6; }
+.admin-page .admin-metrics article:nth-child(4)::before { background:#d45b5b; }
 .admin-page .admin-metrics article>span:not(.admin-metric-icon) { color:var(--muted,#737d77); font-size:.78rem; font-weight:700; }
 .admin-page .admin-metrics article>strong { color:var(--text,#17241d); font-size:2.15rem; line-height:1.1; letter-spacing:-.045em; }
 .admin-page .admin-metrics article>strong span { color:var(--muted,#737d77); font-size:1rem; font-weight:600; letter-spacing:0; }
@@ -427,9 +435,26 @@
 .handover-counts span { color:var(--green-dark,#105734); font-size:.75rem; font-weight:750; }
 .handover-table-wrap { max-height:260px; margin-bottom:18px; overflow:auto; border:1px solid var(--line,#dfe5e1); border-radius:9px; }
 .handover-table-wrap .admin-table { min-width:700px; }
+.reactivation-modal { width:min(94vw,920px); }
+.reactivation-modal .handover-summary { grid-template-columns:repeat(2,minmax(0,1fr)); max-width:560px; margin:18px 20px; }
+.reactivation-modal .handover-summary > div { min-height:70px; display:flex; flex-direction:column; justify-content:center; padding:12px 14px; background:linear-gradient(135deg,#f8fbf9,#f2f7f4); }
+.reactivation-modal .department-field { margin:0 20px; padding:18px; border:1px solid var(--line,#dfe5e1); border-radius:14px; background:var(--surface-soft,#f8faf9); }
+.reactivation-modal .department-field > legend { padding:0; font-size:.92rem; font-weight:800; }
+.reactivation-modal .department-field > small { max-width:650px; margin:6px 0 16px; font-size:.78rem; line-height:1.5; }
+.reactivation-modal .department-field > div { gap:12px; }
+.reactivation-modal .department-field .department-option { min-height:72px; padding:12px 14px; border-radius:12px; background:var(--surface,#fff); font-size:.78rem; line-height:1.35; text-transform:none; }
+.reactivation-modal .department-field .department-option span { display:block; }
+.reactivation-modal .department-field .department-option.is-selected { box-shadow:0 4px 12px rgb(23 109 67 / 8%); }
+.reactivation-modal .department-field .department-option.is-disabled { opacity:.72; background:#f4f6f5; }
+.reactivation-modal .department-field .department-option.is-disabled:hover { background:#f4f6f5; }
+.reactivation-modal .modal-actions { margin:20px 0 0; padding:16px 20px; border-top:1px solid var(--line,#dfe5e1); }
 @media (max-width:640px) {
   .handover-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .handover-counts { flex-wrap:wrap; }
+  .reactivation-modal .handover-summary { margin:14px; }
+  .reactivation-modal .department-field { margin:0 14px; padding:14px; }
+  .reactivation-modal .department-field > div { grid-template-columns:1fr; }
+  .reactivation-modal .modal-actions { padding:14px; }
 }
 @media (max-width:640px) {
   .user-management-page .admin-metrics { gap:10px; }
