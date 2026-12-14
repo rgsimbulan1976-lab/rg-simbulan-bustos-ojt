@@ -87,7 +87,7 @@ export async function fetchStaffDirectory() {
           client.from('order_steps')
             .select('id,order_id,department_id,assigned_staff_id,completed_by,started_at,completed_at,updated_at')
             .eq('status', 'Completed')
-            .gte('completed_at', new Date(new Date().setHours(0,0,0,0)).toISOString())
+            .gte('completed_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString())
             .eq('assigned_staff_id', person.user_id),
         ])
 
@@ -175,7 +175,7 @@ export async function fetchStaffDirectory() {
           .from('order_steps')
           .select('id')
           .eq('status', 'Completed')
-          .gte('completed_at', new Date(new Date().setHours(0,0,0,0)).toISOString())
+          .gte('completed_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString())
           .eq('assigned_staff_id', person.user_id)
 
         const completedTodayCount = completedToday?.length || 0
@@ -319,14 +319,14 @@ export async function fetchStaffQueue() {
   }
 
   return mappedSteps.sort((left, right) => {
-      const leftOverdue = left.order.dueDate && left.order.dueDate < todayKey ? 0 : 1
-      const rightOverdue = right.order.dueDate && right.order.dueDate < todayKey ? 0 : 1
-      return leftOverdue - rightOverdue
-        || (priorityRank[left.order.priority] ?? 1) - (priorityRank[right.order.priority] ?? 1)
-        || (statusRank[left.status] ?? 3) - (statusRank[right.status] ?? 3)
-        || String(left.order.dueDate).localeCompare(String(right.order.dueDate))
-        || left.sequence - right.sequence
-    })
+    const leftOverdue = left.order.dueDate && left.order.dueDate < todayKey ? 0 : 1
+    const rightOverdue = right.order.dueDate && right.order.dueDate < todayKey ? 0 : 1
+    return leftOverdue - rightOverdue
+      || (priorityRank[left.order.priority] ?? 1) - (priorityRank[right.order.priority] ?? 1)
+      || (statusRank[left.status] ?? 3) - (statusRank[right.status] ?? 3)
+      || String(left.order.dueDate).localeCompare(String(right.order.dueDate))
+      || left.sequence - right.sequence
+  })
 }
 
 export async function fetchStaffWorkspaceData() {
@@ -340,6 +340,7 @@ export async function fetchStaffWorkspaceData() {
     const [stepsResult, ordersResult, departmentsResult, activityResult] = await Promise.all([
       client.from('order_steps')
         .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,review_outcome,reject_reason,is_parallel,updated_at,paused_at,pause_reason')
+        .eq('assigned_staff_id', authData.user.id)
         .order('updated_at', { ascending: false }),
       client.from('job_orders')
         .select('owner_id,job_order_number,customer_name,service,description,status,priority,due_date,created_on,completed_on,raw_data'),
@@ -415,25 +416,29 @@ export async function fetchStaffWorkspaceData() {
     return dashboardData
   }
 
-  // If RPC returned JSONB format, transform it
-  if (dashboardData && typeof dashboardData === 'object' && 'queue_counts' in dashboardData) {
-    // RPC returns { queue_counts, active_steps, notifications } as JSONB
-    const queueCounts = dashboardData.queue_counts || {}
-    const activeSteps = dashboardData.active_steps || []
-    const notifications = dashboardData.notifications || []
+  // RPC (RETURNS TABLE) gives back an array — unwrap the first row
+  const rpcRow = Array.isArray(dashboardData) ? dashboardData[0] : dashboardData
 
-    // Build orders from active_steps (for staff queue)
+  // RPC returned JSONB format — transform active_steps + completed_steps into orders
+  if (rpcRow && typeof rpcRow === 'object' && 'queue_counts' in rpcRow) {
+    const queueCounts = rpcRow.queue_counts || {}
+    const allSteps = [
+      ...(rpcRow.active_steps || []),
+      ...(rpcRow.completed_steps || []),
+    ]
+    const notifications = rpcRow.notifications || []
+
     const orderById = new Map()
-    const orders = activeSteps.reduce((acc, step) => {
+    for (const step of allSteps) {
       if (!orderById.has(step.order_id)) {
         orderById.set(step.order_id, {
           id: step.order_id,
           number: step.order_number || '',
           customerName: step.customer_name || '',
           service: '',
-          status: 'In Progress',
-          priority: 'Normal',
-          dueDate: '',
+          status: step.order_status || 'In Progress',
+          priority: step.priority || 'Normal',
+          dueDate: step.due_date || '',
           createdOn: '',
           completedOn: '',
           materialPov: { description: '' },
@@ -443,25 +448,95 @@ export async function fetchStaffWorkspaceData() {
       }
       const order = orderById.get(step.order_id)
       order.steps.push({
-        ...step,
+        id: step.step_id,
+        order_id: step.order_id,
+        order_number: step.order_number,
+        department_id: step.department_id,
+        sequence: step.sequence,
+        status: step.status,
+        assigned_staff_id: authData.user.id,
+        started_at: step.started_at,
+        completed_at: step.completed_at,
+        paused_at: step.paused_at,
+        pause_reason: step.pause_reason,
+        reject_reason: step.reject_reason,
+        is_parallel: step.is_parallel,
         department: { id: step.department_id, name: step.department_name },
       })
-      return acc
-    }, [])
+    }
 
     return {
-      orders: Array.from(orderById.values()).map(o => ({
+      orders: Array.from(orderById.values()).map((o) => ({
         ...o,
         steps: o.steps.sort((a, b) => a.sequence - b.sequence),
       })),
       activities: [],
       queueCounts,
-      notifications: notifications.map(n => ({ ...n, order: orderById.get(n.order_id) || null })),
+      notifications: notifications.map((n) => ({ ...n, order: orderById.get(n.order_id) || null })),
     }
   }
 
-  // Fallback already handled in tryRpc
-  return { orders: [], activities: [], notifications: [], queueCounts: {} }
+  // RPC returned nothing useful — run the fallback direct queries
+  const [stepsResult, ordersResult, departmentsResult, activityResult] = await Promise.all([
+    client.from('order_steps')
+      .select('id,owner_id,order_id,order_number,department_id,sequence,status,assigned_staff_id,started_at,completed_at,review_outcome,reject_reason,is_parallel,updated_at,paused_at,pause_reason')
+      .eq('assigned_staff_id', authData.user.id)
+      .order('updated_at', { ascending: false }),
+    client.from('job_orders')
+      .select('owner_id,job_order_number,customer_name,service,description,status,priority,due_date,created_on,completed_on,raw_data'),
+    client.from('departments').select('id,name,sort_order'),
+    client.from('activity_log')
+      .select('id,user_id,action,details,created_at,order_id,order_step_id')
+      .order('created_at', { ascending: false })
+      .limit(50),
+  ])
+  if (stepsResult.error || ordersResult.error || departmentsResult.error || activityResult.error) {
+    return { orders: [], activities: [], notifications: [], queueCounts: {} }
+  }
+
+  const orderByStableId2 = new Map((ordersResult.data || []).map((order) => [order.raw_data?.id, order]))
+  const departmentById2 = new Map((departmentsResult.data || []).map((d) => [d.id, d]))
+  const stepsByOrderId = new Map()
+  for (const step of stepsResult.data || []) {
+    const steps = stepsByOrderId.get(step.order_id) || []
+    steps.push({ ...step, department: departmentById2.get(step.department_id) || null })
+    stepsByOrderId.set(step.order_id, steps)
+  }
+
+  const orders2 = [...stepsByOrderId.entries()]
+    .filter(([orderId]) => orderByStableId2.has(orderId))
+    .map(([orderId, steps]) => {
+      const orderRow = orderByStableId2.get(orderId)
+      const raw = orderRow.raw_data || {}
+      return {
+        id: orderId,
+        number: orderRow.job_order_number || steps[0]?.order_number || '',
+        customerName: orderRow.customer_name || '',
+        customerPhone: raw.customerPhone || '',
+        customerEmail: raw.customerEmail || '',
+        customerAddress: raw.customerAddress || '',
+        service: orderRow.service || '',
+        description: orderRow.description || '',
+        status: orderRow.status || 'New',
+        priority: orderRow.priority || 'Normal',
+        dueDate: orderRow.due_date || raw.dueDate || '',
+        createdOn: orderRow.created_on || raw.createdAt || '',
+        completedOn: orderRow.completed_on || raw.completedAt || '',
+        materialPov: { description: raw.materialPov?.description || '' },
+        items: getStaffOrderItems(raw.lineItems),
+        steps: steps.sort((a, b) => a.sequence - b.sequence),
+      }
+    })
+
+  const orderById2 = new Map(orders2.map((o) => [o.id, o]))
+  const activities2 = (activityResult.data || []).map((a) => ({ ...a, order: orderById2.get(a.order_id) || null }))
+  const { data: notificationRows2 } = await client.from('notifications')
+    .select('id,message,order_id,order_step_id,is_read,created_at')
+    .eq('user_id', authData.user.id)
+    .order('created_at', { ascending: false })
+    .limit(200)
+  const notifications2 = (notificationRows2 || []).map((n) => ({ ...n, order: orderById2.get(n.order_id) || null }))
+  return { orders: orders2, activities: activities2, notifications: notifications2 }
 }
 
 export async function markStaffNotificationsRead(notificationIds) {

@@ -366,7 +366,7 @@ function CurrentDepartmentProgress({ order, steps = [] }) {
   if (!department) return <span className="muted">Not routed</span>
   return <span className="current-department-progress"><span>{department}</span><span className="department-step-dots" aria-label={`Department route: ${liveSteps.map((step) => step.department).join(', ')}`}>{liveSteps.map((step, index) => {
     const state = step.status === 'Completed' ? 'is-completed' : step === activeStep ? 'is-current' : 'is-upcoming'
-    return <i key={step.id || `${step.department}-${index}`} className={state} title={step.department} aria-label={`${step.department}: ${state === 'is-completed' ? 'completed' : state === 'is-current' ? 'current department' : 'upcoming'}`} tabIndex="0" />
+    return <i key={step.id || `${step.department}-${index}`} className={state} title={step.department} aria-label={`${step.department}: ${state === 'is-completed' ? 'served' : state === 'is-current' ? 'current department' : 'upcoming'}`} tabIndex="0" />
   })}</span></span>
 }
 
@@ -436,7 +436,7 @@ function DepartmentProgressView({ form, orderId, role }) {
         if (!active || currentRequestId !== requestId) return
         setSteps(progress)
         setError('')
-        if (role === 'admin') {
+        if (role === 'admin' || role === 'secretary') {
           try {
             setAssignmentHistory(await fetchOrderStepAssignmentHistory(orderId))
             setHistoryError('')
@@ -492,8 +492,8 @@ function DepartmentProgressView({ form, orderId, role }) {
         ? ['Pending', 'In Progress', 'Needs Redo'].includes(step.status)
         : form.currentDepartment === department
       const statusLabel = step
-        ? ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Completed', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
-        : completed ? 'Completed' : isCurrent ? 'Waiting to start' : 'Upcoming step'
+        ? ({ Locked: 'Upcoming step', Pending: 'Waiting to start', 'In Progress': 'In progress', Completed: 'Served', 'Needs Redo': 'Sent back for redo' })[step.status] || step.status
+        : completed ? 'Served' : isCurrent ? 'Waiting to start' : 'Upcoming step'
       const images = step
         ? step.proofs.map((proof) => proof.signedUrl)
         : (form.departmentProofs || {})[department] || []
@@ -532,13 +532,13 @@ function DepartmentProgressView({ form, orderId, role }) {
       </article>
     })}</div>}
     {proofStep && <DepartmentProofModal department={proofStep.department} images={proofStep.images} onClose={() => setProofStep(null)} />}
-    {role === 'admin' && <section className="department-progress-history">
+    {(role === 'admin' || role === 'secretary') && <section className="department-progress-history">
       <header><h3>Assignment history</h3><p>Assignment changes with each department step’s current status.</p></header>
       {historyError && <p className="department-progress-history-error" role="alert">{historyError}</p>}
       {!historyError && loading && <p role="status">Loading assignment history…</p>}
       {!historyError && !loading && assignmentHistory.length > 0
         ? <div className="table-scroll"><table className="data-table">
-          <thead><tr><th>Step</th><th>Department</th><th>Previous staff</th><th>New staff</th><th>Current status</th><th>Reason</th><th>Changed at</th></tr></thead>
+          <thead><tr><th>Step</th><th>Department</th><th>Previous staff</th><th>New staff</th><th>Current status</th><th>Changed at</th></tr></thead>
           <tbody>{assignmentHistory.map((entry) => {
             const currentStep = steps.find((step) => step.id === entry.order_step_id)
             const previousStep = currentStep ? steps.reduce((previous, step) => (
@@ -552,7 +552,6 @@ function DepartmentProgressView({ form, orderId, role }) {
               <td>{previousStaffName || '—'}</td>
               <td>{entry.new_staff_name || 'Unassigned'}</td>
               <td>{currentStep?.status || entry.current_status || '—'}</td>
-              <td>{entry.reason}</td>
               <td>{new Date(entry.changed_at).toLocaleString()}</td>
             </tr>
           })}</tbody>
@@ -702,7 +701,7 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
     ['Total Orders', orders.length, 'Across all job stages', '▤', 'green', 'all'],
     ['New / Pending', pending, 'Awaiting confirmation', '◷', 'amber', 'pending'],
     ['In Progress', inProgress, 'Being worked on', '↗', 'blue', 'progress'],
-    ['Completed Today', completedToday, 'Ready for hand-off', '✓', 'green', 'completedToday'],
+    ['Served Today', completedToday, 'Ready for hand-off', '✓', 'green', 'completedToday'],
     ['Overdue', overdue, 'Needs immediate attention', '!', 'red', 'overdue'],
     ['Revenue · This Month', formatMoney(revenue), 'Value of new orders', '₱', 'violet', 'revenue'],
     ['Unpaid Balance', formatMoney(unpaid), 'Remaining from all orders', '◒', 'amber', 'unpaid'],
@@ -1044,7 +1043,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
         <article className="order-overview-card total"><OrderOverviewIcon type="total" /><span>Total job orders</span><strong>{orderOverview.total}</strong><small>All recorded orders</small></article>
         <article className="order-overview-card progress"><OrderOverviewIcon type="progress" /><span>In progress</span><strong>{orderOverview.inProgress}</strong><small>Currently in production</small></article>
         <article className="order-overview-card attention"><OrderOverviewIcon type="overdue" /><span>Overdue</span><strong>{orderOverview.overdue}</strong><small>Past their due date</small></article>
-        <article className="order-overview-card completed"><OrderOverviewIcon type="completed" /><span>Completed</span><strong>{orderOverview.completed}</strong><small>Finished job orders</small></article>
+        <article className="order-overview-card completed"><OrderOverviewIcon type="completed" /><span>Served</span><strong>{orderOverview.completed}</strong><small>Finished job orders</small></article>
       </section>
       <section className="surface-card orders-page-card">
         <div className={`filter-toolbar orders-filter-toolbar ${showCreateAction ? 'has-create-action' : ''}`}>
@@ -1053,7 +1052,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
             <button className="order-sort-trigger" type="button" aria-expanded={isFilterMenuOpen} aria-controls="secretary-order-sort-panel" onClick={() => isFilterMenuOpen ? setIsFilterMenuOpen(false) : openFilterMenu()}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg><span>Sort &amp; filter</span><svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg></button>
             {isFilterMenuOpen && <div className="order-sort-panel" id="secretary-order-sort-panel">
               <label>Sort by<select aria-label="Sort orders" value={draftFilters.sortBy} onChange={(event) => setDraftFilters((current) => ({ ...current, sortBy: event.target.value }))}><option value="dueDate">Due date</option><option value="createdAt">Created</option><option value="number">Order number</option><option value="status">Status</option></select></label>
-              <label>Status<select aria-label="Filter by status" value={draftFilters.status} onChange={(event) => setDraftFilters((current) => ({ ...current, status: event.target.value }))}><option>All statuses</option>{JOB_ORDER_FILTER_STATUSES.map((status) => <option key={status}>{status}</option>)}<option>Overdue</option></select></label>
+              <label>Status<select aria-label="Filter by status" value={draftFilters.status} onChange={(event) => setDraftFilters((current) => ({ ...current, status: event.target.value }))}><option>All statuses</option>{JOB_ORDER_FILTER_STATUSES.map((status) => <option key={status} value={status}>{status === 'Completed' ? 'Served' : status}</option>)}<option>Overdue</option></select></label>
               <label>Payment<select aria-label="Filter by payment" value={draftFilters.payment} onChange={(event) => setDraftFilters((current) => ({ ...current, payment: event.target.value }))}><option>All payments</option><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label>
               <label>Staff<select aria-label="Filter by staff" value={draftFilters.staff} onChange={(event) => setDraftFilters((current) => ({ ...current, staff: event.target.value }))}><option>All staff</option>{staffOptions.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</select>{staffLookupError && <small role="alert">{staffLookupError}</small>}</label>
               <DateRangePicker fromDate={draftFilters.fromDate} toDate={draftFilters.toDate} formatDate={formatDate} onChange={(nextFromDate, nextToDate) => setDraftFilters((current) => ({ ...current, fromDate: nextFromDate, toDate: nextToDate }))} />
@@ -1242,7 +1241,7 @@ function CustomerDetailPage({ customer, orders, status, workspace, onBack }) {
     <section className="surface-card customer-orders-panel" id={`${idPrefix}-orders-panel`} role="tabpanel" aria-labelledby={`${idPrefix}-${activeTab}-tab`} hidden={activeTab === 'info'}>
       <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">ORDER HISTORY</p><h2>{activeTab === 'active' ? 'Active orders' : 'Archived orders'}</h2></div><span>{activeTab === 'active' ? activeOrders.length : archiveCounts[archiveFilter]} {activeTab === 'active' ? 'active' : 'archived'}</span></header>
       {activeTab === 'archive' && <div className="customer-archive-filters" role="group" aria-label="Filter archived orders">{[
-        ['all', 'All'], ['done', 'Done'], ['cancelled', 'Cancelled'],
+        ['all', 'All'], ['done', 'Served'], ['cancelled', 'Cancelled'],
       ].map(([filter, label]) => <button key={filter} type="button" className={archiveFilter === filter ? 'is-active' : ''} aria-pressed={archiveFilter === filter} onClick={() => selectArchiveFilter(filter)}>{label}<b>{archiveCounts[filter]}</b></button>)}</div>}
       {displayedOrders.length ? <div className="customer-order-list">
         {shownOrders.map((order, index) => {
@@ -1414,7 +1413,7 @@ export function StaffPage({ workspace, role = 'secretary' }) {
           <div className="staff-card-metrics">
             <span><b>{workload.inProgress}</b><small>In progress</small></span>
             <span><b>{workload.waiting}</b><small>Waiting</small></span>
-            <span><b>{workload.completedToday}</b><small>Done today</small></span>
+            <span><b>{workload.completedToday}</b><small>Served today</small></span>
             <span className={workload.needsRedo ? 'is-alert' : ''}><b>{workload.needsRedo}</b><small>Redo</small></span>
           </div>
           <p className="staff-card-activity">{workload.openDepartmentJobs} open department {workload.openDepartmentJobs === 1 ? 'job' : 'jobs'} · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
@@ -1546,7 +1545,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, role, onBack }
           <div className="staff-process-filters" role="group" aria-label={`Filter ${department} processes`}>
             {[
               ['Active', activeSteps.length],
-              ['Done', doneSteps.length],
+              ['Served', doneSteps.length],
             ].map(([filter, count]) => <button key={filter} type="button" className={processFilter === filter ? 'is-active' : ''} aria-pressed={processFilter === filter} onClick={() => setProcessFilter(filter)}>{filter}<b>{count}</b></button>)}
           </div>
           <label className="search-field staff-process-search">
@@ -1562,10 +1561,10 @@ function StaffDetailPage({ staff, departments, orders, workspace, role, onBack }
               <span>{order.customerName || 'Customer not specified'} · {order.service || 'Service not specified'}</span>
               <small>{order.createdAt ? formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</small>
             </div>
-            <span className={`staff-process-status status-${step.status.toLowerCase().replace(/\s+/g, '-')}`}>{step.status}</span>
+            <span className={`staff-process-status status-${step.status.toLowerCase().replace(/\s+/g, '-')}`}>{step.status === 'Completed' ? 'Served' : step.status}</span>
             <button className="button button-small" type="button" onClick={() => setViewOrder(order)}>View details</button>
           </article>
-        })}</div> : searchTerm ? <EmptyState title="No processes match your search" message="Try a different job order, customer, or service." /> : <EmptyState title={`No ${processFilter.toLowerCase()} ${department.toLowerCase()} processes`} message={processFilter === 'Active' ? 'Active department steps assigned to or handled by this staff member will appear here.' : 'Completed department steps handled by this staff member will appear here.'} />}
+        })}</div> : searchTerm ? <EmptyState title="No processes match your search" message="Try a different job order, customer, or service." /> : <EmptyState title={`No ${processFilter.toLowerCase()} ${department.toLowerCase()} processes`} message={processFilter === 'Active' ? 'Active department steps assigned to or handled by this staff member will appear here.' : 'Served department steps handled by this staff member will appear here.'} />}
       </section>
     })}
   </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role={role} readOnly onClose={() => setViewOrder(null)} onSave={() => { }} onAddCustomer={() => { }} />}</>
@@ -1857,6 +1856,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
   const [proofDepartment, setProofDepartment] = useState('')
   const [proofImages, setProofImages] = useState([])
   const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const lineItems = form.lineItems || []
   const totalQuantity = lineItems.reduce((sum, item) => item.item.trim()
     ? sum + Math.max(0, Number(item.quantity) || 0)
@@ -1912,6 +1912,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
   }
   const submit = (event, isDraft) => {
     event.preventDefault()
+    if (isSaving) return
     const nextErrors = {}
     const phone = String(form.customerPhone || '').trim()
     const email = String(form.customerEmail || '').trim()
@@ -1922,10 +1923,11 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
       if (form.status === 'Cancelled' && !form.cancelReason?.trim()) nextErrors.cancelReason = 'Enter the reason for cancellation.'
       const lineItemErrors = lineItems.map((item) => ({
         quantity: Number(item.quantity) < 1 ? 'Quantity must be at least one.' : '',
+        unit: !item.unit ? 'Choose a unit.' : '',
         item: !item.item.trim() ? 'Enter an item name.' : '',
         unitPrice: Number(item.unitPrice) < 1 || !Number.isInteger(Number(item.unitPrice)) ? 'Enter a whole-peso unit price of at least 1.' : '',
       }))
-      if (lineItemErrors.some((item) => item.quantity || item.item || item.unitPrice)) nextErrors.lineItems = lineItemErrors
+      if (lineItemErrors.some((item) => item.quantity || item.unit || item.item || item.unitPrice)) nextErrors.lineItems = lineItemErrors
     }
     if (phone && !/^09\d{9}$/.test(phone)) nextErrors.customerPhone = 'Enter an 11-digit mobile number starting with 09.'
     if (email && !isValidGmailAddress(email)) nextErrors.customerEmail = 'Enter a valid Gmail address ending in @gmail.com.'
@@ -1981,6 +1983,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
       history,
       paymentHistory,
     })
+    setIsSaving(true)
   }
 
   const printSlip = () => window.print()
@@ -2075,7 +2078,7 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
               <div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div>
             </section>
             <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
-          </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article> })}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
+          </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article> })}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" />{isEditing ? <button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button> : <button className="button button-primary" type="submit" disabled={isSaving} aria-busy={isSaving}>{isSaving ? <span className="btn-spinner" aria-hidden="true" /> : 'Create order'}</button>}</> : <><button className="button button-quiet" type="button" disabled={isSaving} onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" disabled={isSaving} onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" disabled={isSaving} aria-busy={isSaving} onClick={(event) => submit(event, true)}>{isSaving ? <span className="btn-spinner" aria-hidden="true" /> : 'Save draft'}</button>}<button className="button button-primary" type="submit" disabled={isSaving} aria-busy={isSaving}>{isSaving ? <span className="btn-spinner" aria-hidden="true" /> : isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
       {closeConfirmationOpen && <div className="order-close-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="close-order-title" aria-describedby="close-order-description"><div className="order-close-confirmation-card"><h3 id="close-order-title">Close this job order?</h3><p id="close-order-description">Any unsaved changes will be lost.</p><div className="order-close-confirmation-actions"><button className="button button-quiet" type="button" onClick={() => setCloseConfirmationOpen(false)}>No, keep editing</button><button className="button button-danger" type="button" onClick={onClose}>Yes, close</button></div></div></div>}

@@ -236,7 +236,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
       <label className="field">To<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
       <label className="field">Department<select value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}><option value="">All departments</option>{departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}</select></label>
       <label className="field">Staff member<select value={staffId} onChange={(event) => setStaffId(event.target.value)}><option value="">All staff</option>{accounts.filter((account) => account.role === 'staff').map((account) => <option value={account.id} key={account.id}>{account.displayName || account.email}</option>)}</select></label>
-      <label className="field">Production status<select value={status} onChange={(event) => setStatus(event.target.value)}>{['All', 'Pending', 'In Progress', 'Needs Redo', 'Completed'].map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label className="field">Production status<select value={status} onChange={(event) => setStatus(event.target.value)}>{['All', 'Pending', 'In Progress', 'Needs Redo', 'Completed'].map((value) => <option key={value} value={value}>{value === 'Completed' ? 'Served' : value}</option>)}</select></label>
       <button className="button button-primary" type="submit" disabled={loading}>{loading ? 'Loading reports…' : 'Run reports'}</button>
     </form>
 
@@ -287,7 +287,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
             <td>{row.rework_events}</td><td>{row.active_data_available ? formatDurationSeconds(row.active_seconds) : '—'}</td>
             <td>{formatDurationSeconds(row.average_active_seconds)}</td>
           </tr>)}
-          {!aggregate.staff.length && <tr><td colSpan="10">No staff records match these filters.</td></tr>}</tbody>
+            {!aggregate.staff.length && <tr><td colSpan="10">No staff records match these filters.</td></tr>}</tbody>
         </table></div>
       </section>
     </>}
@@ -322,7 +322,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
         <div className="table-scroll"><table className="data-table">
           <thead><tr><th>Department</th><th>Delayed open steps</th><th>Average days overdue</th></tr></thead>
           <tbody>{(delayReport.department_bottlenecks || []).map((row) => <tr key={row.department_id}><td>{row.department_name}</td><td>{row.delayed_steps}</td><td>{Number(row.average_days_overdue).toFixed(1)}</td></tr>)}
-          {!(delayReport.department_bottlenecks || []).length && <tr><td colSpan="3">No observed bottlenecks match these filters.</td></tr>}</tbody>
+            {!(delayReport.department_bottlenecks || []).length && <tr><td colSpan="3">No observed bottlenecks match these filters.</td></tr>}</tbody>
         </table></div>
       </section>
       <section className="surface-card accountability-section">
@@ -341,7 +341,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
               if (order) onViewOrder?.(order)
             }}>View Job Order</button></td>
           </tr>)}
-          {!(delayReport.delayed_steps || []).length && <tr><td colSpan="8">No delayed production steps match these filters.</td></tr>}</tbody>
+            {!(delayReport.delayed_steps || []).length && <tr><td colSpan="8">No delayed production steps match these filters.</td></tr>}</tbody>
         </table></div>
       </section>
     </>}
@@ -358,7 +358,7 @@ export default function AccountabilityReports({ accounts = [], workspace, onView
           <td>{row.previous_staff_name}</td><td>{row.new_staff_name}</td>
           <td>{new Date(row.effective_at).toLocaleString()}</td><td>{row.reason}</td><td>{row.changed_by_name}</td>
         </tr>)}
-        {!departmentHistory.length && <tr><td colSpan="6">No department responsibility changes in this date range.</td></tr>}</tbody>
+          {!departmentHistory.length && <tr><td colSpan="6">No department responsibility changes in this date range.</td></tr>}</tbody>
       </table></div>
     </section>}
   </section>

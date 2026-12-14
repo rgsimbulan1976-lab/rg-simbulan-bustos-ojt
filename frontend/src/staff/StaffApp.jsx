@@ -129,8 +129,15 @@ function isStepOverdue(step) {
   return String(step.order.dueDate).slice(0, 10) < getLocalDateKey()
 }
 
+function getStepStatusLabel(status) {
+  if (status === 'Completed') return 'Served'
+  return status || 'Pending'
+}
+
 function getStepStatusClass(status) {
-  const normalizedStatus = String(status || 'Pending').toLowerCase().replace(/\s+/g, '-')
+  // 'Served' is the display label for 'Completed' — map it back for CSS class generation
+  const canonical = status === 'Served' ? 'Completed' : status
+  const normalizedStatus = String(canonical || 'Pending').toLowerCase().replace(/\s+/g, '-')
   return `staff-step-status staff-step-status-${normalizedStatus}`
 }
 
@@ -160,7 +167,7 @@ function StaffIcon({ name }) {
 
 function StaffStatusPie({ counts, total, onSelect }) {
   const segments = [
-    { label: 'Completed', count: counts.completed, filter: 'completed', color: '#278054' },
+    { label: 'Served', count: counts.completed, filter: 'completed', color: '#278054' },
     { label: 'In progress', count: counts.active, filter: 'in-progress', color: '#3d83bb' },
     { label: 'Pending', count: counts.pending, filter: 'pending', color: '#dfac44' },
     { label: 'Paused', count: counts.paused, filter: 'paused', color: '#a77a38' },
@@ -272,7 +279,7 @@ function StaffProfileQueueList({
       <div className="staff-profile-list-toolbar">
         <div className="staff-process-filters" role="group" aria-label={`Filter ${filterScope} processes`}>
           <button className={statusFilter === 'active' ? 'is-active' : ''} type="button" aria-pressed={statusFilter === 'active'} onClick={() => onStatusFilter('active')}>Active<b>{activeCount}</b></button>
-          <button className={statusFilter === 'completed' ? 'is-active' : ''} type="button" aria-pressed={statusFilter === 'completed'} onClick={() => onStatusFilter('completed')}>Done<b>{doneCount}</b></button>
+          <button className={statusFilter === 'completed' ? 'is-active' : ''} type="button" aria-pressed={statusFilter === 'completed'} onClick={() => onStatusFilter('completed')}>Served<b>{doneCount}</b></button>
         </div>
         <div className="staff-profile-list-controls">
           {selectedStatusLabel && (
@@ -319,7 +326,7 @@ function StaffProfileQueueList({
                     <td data-label="Product / Service">{step.order.service || 'Service not specified'}</td>
                     <td data-label="Due date">{formatDueDate(step.order.dueDate)}</td>
                     <td data-label="Priority">{step.order.priority || 'Normal'}</td>
-                    <td data-label="Status"><span className={getStepStatusClass(progressStatus)}>{progressStatus}</span></td>
+                    <td data-label="Status"><span className={getStepStatusClass(progressStatus)}>{getStepStatusLabel(progressStatus)}</span></td>
                     <td data-label="Action">
                       {step.status === 'Pending' && !step.assigned_staff_id ? (
                         <button className="button button-small staff-queue-open" data-progress={progressStatus} type="button" disabled={!staffActive || Boolean(acceptingStepId)} onClick={() => onAccept(step.id)}>{acceptingStepId === step.id ? 'Accepting…' : 'Accept Job Order'}</button>
@@ -655,14 +662,31 @@ function StaffApp() {
       .map(({ order, step }) => ({ ...step, order }))
   }, [departmentFilter, queueSearch, staffOrderRows])
 
+  // All completed steps for the current search term, ignoring department filter
+  // (department filtering for completed is done per-panel at render time)
+  const completedQueueRows = useMemo(() => {
+    const search = queueSearch.trim().toLowerCase()
+    return staffOrderRows
+      .filter(({ order, step }) => (
+        step.status === 'Completed'
+        && (!search || [
+          order.number,
+          order.customerName,
+          order.service,
+          step.department?.name,
+          step.sequence,
+        ].some((value) => String(value ?? '').toLowerCase().includes(search)))
+      ))
+      .map(({ order, step }) => ({ ...step, order }))
+  }, [queueSearch, staffOrderRows])
+
   const visibleQueueRows = useMemo(() => {
     if (queueStatusFilter === 'active') return visibleQueue
-    const assignedRows = assignedQueueRows
-    if (queueStatusFilter === 'completed') return assignedRows.filter((step) => step.status === 'Completed')
+    if (queueStatusFilter === 'completed') return assignedQueueRows.filter((step) => step.status === 'Completed')
     if (queueStatusFilter === 'pending') {
       return [
         ...visibleQueue.filter((step) => step.status === 'Pending'),
-        ...assignedRows.filter((step) => step.status === 'Locked'),
+        ...assignedQueueRows.filter((step) => step.status === 'Locked'),
       ]
     }
     if (queueStatusFilter === 'in-progress') return visibleQueue.filter((step) => step.status === 'In Progress' && step.paused_at == null)
@@ -850,7 +874,7 @@ function StaffApp() {
     [staffOrderRows],
   )
 
-  const scheduleStatusTotals = ['All', 'Active', 'Pending', 'Done'].map((status) => [
+  const scheduleStatusTotals = ['All', 'Active', 'Pending', 'Served'].map((status) => [
     status,
     status === 'All' ? scheduleOrders.length : scheduleOrders.filter((order) => order.scheduleStatus === status).length,
   ])
@@ -1241,7 +1265,7 @@ function StaffApp() {
                               <div className="staff-workload-highlights">
                                 <div><span>Completed this week</span><strong>{staffAnalytics.completedThisWeek}</strong></div>
                                 <button type="button" onClick={() => openQueueFilter('completed')}>
-                                  <span>Total completed</span><strong>{staffAnalytics.counts.completed}</strong>
+                                  <span>Total served</span><strong>{staffAnalytics.counts.completed}</strong>
                                 </button>
                               </div>
                             </div>
@@ -1332,7 +1356,7 @@ function StaffApp() {
                                           <button className="deadline-item staff-deadline-item" type="button" key={step.id} onClick={() => openStep(step.id)}>
                                             <span className="deadline-date"><b>{due.getDate()}</b><small>{new Intl.DateTimeFormat('en', { month: 'short' }).format(due)}</small></span>
                                             <span className="deadline-copy"><strong>{step.order.service || 'Job Order'}</strong><small>{step.order.number} · {step.order.customerName || 'Customer'} · {step.department?.name || 'Department'}</small></span>
-                                            <span className={getStepStatusClass(step.paused_at != null ? 'Paused' : step.status)}>{step.paused_at != null ? 'Paused' : step.status}</span>
+                                            <span className={getStepStatusClass(step.paused_at != null ? 'Paused' : step.status)}>{getStepStatusLabel(step.paused_at != null ? 'Paused' : step.status)}</span>
                                           </button>
                                         )
                                       })}
@@ -1409,7 +1433,7 @@ function StaffApp() {
                           </article>
                           <article className="order-overview-card completed">
                             <span className="order-overview-icon"><StaffIcon name="completed" /></span>
-                            <span>Completed</span>
+                            <span>Served</span>
                             <strong>{staffOrderOverview.completed}</strong>
                             <small>All your steps finished</small>
                           </article>
@@ -1445,7 +1469,7 @@ function StaffApp() {
                                   <label>Status
                                     <select aria-label="Filter assigned Job Orders by status" value={draftOrderFilters.status} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, status: event.target.value }))}>
                                       <option value="all">All statuses</option>
-                                      {['Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status}</option>)}
+                                      {['Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status === 'Completed' ? 'Served' : status}</option>)}
                                       <option value="Overdue">Overdue</option>
                                     </select>
                                   </label>
@@ -1483,9 +1507,7 @@ function StaffApp() {
                                   <th scope="col">Order #</th>
                                   <th scope="col">Customer</th>
                                   <th scope="col">Service / Job</th>
-                                  <th scope="col">Created</th>
                                   <th scope="col">Due date</th>
-                                  <th scope="col">Current department</th>
                                   <th scope="col">Status</th>
                                 </tr>
                               </thead>
@@ -1497,15 +1519,13 @@ function StaffApp() {
                                       <td data-label="Order #"><button className="link-button staff-order-number" type="button" onClick={() => openStep(step.id)}>{order.number}</button></td>
                                       <td data-label="Customer">{order.customerName || 'Not specified'}</td>
                                       <td data-label="Service / Job">{order.service || order.items.map((item) => item.item).filter(Boolean).join(', ') || 'Job Order'}</td>
-                                      <td data-label="Created">{formatCreatedDate(order.createdOn)}</td>
                                       <td
                                         data-label="Due date"
                                         className={step.status === 'Completed' ? 'staff-order-due-completed' : overdue ? 'text-danger' : ''}
                                       >
                                         {formatDueDate(order.dueDate)}
                                       </td>
-                                      <td data-label="Current department">{step.department?.name || 'Department'}</td>
-                                      <td data-label="Status"><span className={getStepStatusClass(step.status)}>{step.status}</span></td>
+                                      <td data-label="Status"><span className={getStepStatusClass(step.status)}>{getStepStatusLabel(step.status)}</span></td>
                                     </tr>
                                   )
                                 })}
@@ -1568,13 +1588,13 @@ function StaffApp() {
                             <span role="columnheader">Action</span>
                           </div>
                           {visibleScheduleOrders.map((order) => {
-                            const isCompleted = order.scheduleStatus === 'Done'
+                            const isCompleted = order.scheduleStatus === 'Served'
                             const isOverdue = !isCompleted
                               && !['Completed', 'Cancelled'].includes(order.status)
                               && Boolean(order.dueDate)
                               && String(order.dueDate).slice(0, 10) < getLocalDateKey()
                             const rowStatus = isCompleted
-                              ? 'Completed'
+                              ? 'Served'
                               : isOverdue
                                 ? 'Overdue'
                                 : order.scheduleStatus === 'Active'
@@ -1603,7 +1623,7 @@ function StaffApp() {
                                   <strong>{service}</strong>
                                   {detail && detail !== service && <small title={detail}>{detail}</small>}
                                 </div>
-                                <div role="cell"><span className={getStepStatusClass(rowStatus)}>{rowStatus}</span></div>
+                                <div role="cell"><span className={getStepStatusClass(rowStatus)}>{getStepStatusLabel(rowStatus)}</span></div>
                                 <div role="cell">
                                   <button className="button button-small" type="button" disabled={!order.scheduleStep} onClick={() => openStep(order.scheduleStep.id)}>Details</button>
                                 </div>
@@ -1750,7 +1770,7 @@ function StaffApp() {
                                       <td>{order.number || '—'}</td>
                                       <td>{step.department?.name || 'Department'} · Step {step.sequence}</td>
                                       <td>{formatDueDate(order.dueDate)}</td>
-                                      <td><span className={getStepStatusClass(step.status)}>{step.status}</span></td>
+                                      <td><span className={getStepStatusClass(step.status)}>{getStepStatusLabel(step.status)}</span></td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -1794,20 +1814,21 @@ function StaffApp() {
                         </div>
                         <section className="surface-card customer-orders-panel" id="staff-profile-all-panel" role="tabpanel" aria-labelledby="staff-profile-all-tab" hidden={staffDetailTab !== 'all'}>
                           <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENTS</p><h2>All Departments</h2></div><span>{new Set([...queue.map((step) => step.id), ...staffOrderRows.map(({ step }) => step.id)]).size} processes</span></header>
-                          <StaffProfileQueueList rows={visibleQueueRows} filterScope="all department" activeCount={queue.length} doneCount={staffOrderRows.filter(({ step }) => step.status === 'Completed').length} queueLoading={queueLoading} queueError={queueError} onRetry={() => refreshQueue(true)} search={queueSearch} onSearch={setQueueSearch} statusFilter={queueStatusFilter} onStatusFilter={setQueueStatusFilter} onAccept={handleAcceptQueueStep} onOpen={openStep} acceptingStepId={acceptingStepId} staffActive={staffData.profile.is_active} onClear={() => { setQueueSearch(''); setQueueStatusFilter('active') }} />
+                          <StaffProfileQueueList rows={queueStatusFilter === 'completed' ? completedQueueRows : visibleQueueRows} filterScope="all department" activeCount={queue.length} doneCount={completedQueueRows.length} queueLoading={queueLoading} queueError={queueError} onRetry={() => refreshQueue(true)} search={queueSearch} onSearch={setQueueSearch} statusFilter={queueStatusFilter} onStatusFilter={setQueueStatusFilter} onAccept={handleAcceptQueueStep} onOpen={openStep} acceptingStepId={acceptingStepId} staffActive={staffData.profile.is_active} onClear={() => { setQueueSearch(''); setQueueStatusFilter('active') }} />
                         </section>
                         {staffData.departments.map((department) => {
                           const departmentRows = staffOrderRows.filter(({ step }) => step.department_id === department.id)
-                          const doneRows = departmentRows.filter(({ step }) => step.status === 'Completed')
+                          const doneRows = completedQueueRows.filter((step) => step.department_id === department.id)
                           const departmentQueueRows = queue.filter((step) => step.department_id === department.id)
                           const departmentCount = new Set([
                             ...departmentQueueRows.map((step) => step.id),
                             ...departmentRows.map(({ step }) => step.id),
+                            ...doneRows.map((step) => step.id),
                           ]).size
                           return (
                             <section className="surface-card customer-orders-panel" id={`staff-profile-${department.id}-panel`} role="tabpanel" aria-labelledby={`staff-profile-${department.id}-tab`} hidden={staffDetailTab !== department.id} key={department.id}>
                               <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">DEPARTMENT</p><h2>{department.name}</h2></div><span>{departmentCount} {departmentCount === 1 ? 'process' : 'processes'}</span></header>
-                              <StaffProfileQueueList rows={visibleQueueRows} filterScope={department.name} activeCount={departmentQueueRows.length} doneCount={doneRows.length} queueLoading={queueLoading} queueError={queueError} onRetry={() => refreshQueue(true)} search={queueSearch} onSearch={setQueueSearch} statusFilter={queueStatusFilter} onStatusFilter={setQueueStatusFilter} onAccept={handleAcceptQueueStep} onOpen={openStep} acceptingStepId={acceptingStepId} staffActive={staffData.profile.is_active} onClear={() => { setQueueSearch(''); setQueueStatusFilter('active') }} />
+                              <StaffProfileQueueList rows={queueStatusFilter === 'completed' ? doneRows : visibleQueueRows.filter((step) => step.department_id === department.id)} filterScope={department.name} activeCount={departmentQueueRows.length} doneCount={doneRows.length} queueLoading={queueLoading} queueError={queueError} onRetry={() => refreshQueue(true)} search={queueSearch} onSearch={setQueueSearch} statusFilter={queueStatusFilter} onStatusFilter={setQueueStatusFilter} onAccept={handleAcceptQueueStep} onOpen={openStep} acceptingStepId={acceptingStepId} staffActive={staffData.profile.is_active} onClear={() => { setQueueSearch(''); setQueueStatusFilter('active') }} />
                             </section>
                           )
                         })}
@@ -1845,7 +1866,7 @@ function StaffApp() {
                 <div className="order-form staff-step-modal-body">
                   <section className="form-section">
                     <div className="staff-step-summary">
-                      <span className={getStepStatusClass(stepDetails.step.status)}>{stepDetails.step.status}</span>
+                      <span className={getStepStatusClass(stepDetails.step.status)}>{getStepStatusLabel(stepDetails.step.status)}</span>
                       <strong>{stepDetails.step.department?.name || 'Department'} · Step {stepDetails.step.sequence}</strong>
                       <span>{stepDetails.order.customerName || 'Customer not specified'} · {stepDetails.order.service || 'Product not specified'}</span>
                     </div>
@@ -1867,7 +1888,7 @@ function StaffApp() {
                     <section className="staff-update-workflow" aria-label="Step update workflow">
                       <div className={`staff-update-stage ${selectedStepStarted ? 'is-complete' : ['Pending', 'Needs Redo'].includes(selectedStepStatus) ? 'is-active' : ''}`}><b>1</b><span><strong>Review job</strong><small>Check the specifications and notes.</small></span></div>
                       <div className={`staff-update-stage ${selectedStepCompleted || submittingSelectedStep ? 'is-complete' : selectedStepStatus === 'In Progress' ? 'is-active' : ''}`}><b>2</b><span><strong>Add proof photos</strong><small>Attach at least one image showing the completed work.</small></span></div>
-                      <div className={`staff-update-stage ${selectedStepCompleted ? 'is-complete' : submittingSelectedStep ? 'is-active' : ''}`}><b>3</b><span><strong>Complete step</strong><small>{selectedStepCompleted ? 'Done. The next department can start.' : 'Completing this step releases the next department.'}</small></span></div>
+                      <div className={`staff-update-stage ${selectedStepCompleted ? 'is-complete' : submittingSelectedStep ? 'is-active' : ''}`}><b>3</b><span><strong>Complete step</strong><small>{selectedStepCompleted ? 'Served. The next department can start.' : 'Completing this step releases the next department.'}</small></span></div>
                     </section>
                     <dl>
                       <div><dt>Service / product</dt><dd>{stepDetails.order.service || 'Not specified'}</dd></div>

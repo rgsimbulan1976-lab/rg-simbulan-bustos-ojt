@@ -24,6 +24,7 @@ function App() {
   const [loginMessage, setLoginMessage] = useState('')
   const [messageType, setMessageType] = useState('error')
   const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -87,6 +88,8 @@ function App() {
 
   async function handleLogin(event) {
     event.preventDefault()
+    if (isLoading) return
+    setIsLoading(true)
 
     if (isSupabaseConfigured) {
       setLoginMessage('Signing in…')
@@ -104,6 +107,7 @@ function App() {
           setIsLoggedIn(false)
           setMessageType('error')
           setLoginMessage(loginError || 'Invalid email or password.')
+          setIsLoading(false)
           return
         }
         const { data, error: sessionError } = await supabase.auth.setSession(loginResult.session)
@@ -116,6 +120,7 @@ function App() {
           setIsLoggedIn(false)
           setMessageType('error')
           setLoginMessage('This account has no assigned app role. Ask an administrator to assign access.')
+          setIsLoading(false)
           return
         }
         const account = await getAppAccountStatus(supabase, data.user)
@@ -126,10 +131,14 @@ function App() {
           setIsLoggedIn(false)
           setMessageType('error')
           setLoginMessage(account.status === 'resigned' ? 'This account has resigned and cannot sign in.' : 'This account is inactive. Ask an administrator to activate it.')
+          setIsLoading(false)
           return
         }
         sessionStorage.setItem(SESSION_KEY, 'active')
         sessionStorage.setItem('rgSimbulanUserRole', account.role)
+        sessionStorage.removeItem('rgSimbulanAdminPage')
+        sessionStorage.removeItem('rgSimbulanSecretaryPage')
+        sessionStorage.removeItem('rgSimbulanStaffPage')
         setIsLoggedIn(true)
         setMessageType('success')
         setLoginMessage(account.role === 'staff' ? 'Welcome. Opening your staff workspace...' : 'Welcome. Opening Job Orders...')
@@ -138,6 +147,7 @@ function App() {
         setIsLoggedIn(false)
         setMessageType('error')
         setLoginMessage(error instanceof Error ? error.message : 'Unable to connect to Supabase.')
+        setIsLoading(false)
       }
       return
     }
@@ -163,6 +173,7 @@ function App() {
     setIsLoggedIn(false)
     setMessageType('error')
     setLoginMessage('Incorrect username or password.')
+    setIsLoading(false)
   }
 
   return (
@@ -185,14 +196,14 @@ function App() {
           </div>
 
           <label htmlFor="username">{isSupabaseConfigured ? 'Email' : 'Username'}</label>
-          <input id="username" name="username" type={isSupabaseConfigured ? 'email' : 'text'} autoComplete="username" placeholder={isSupabaseConfigured ? 'Enter your email address' : 'Enter your username'} value={username} onChange={(event) => setUsername(event.target.value)} required />
+          <input id="username" name="username" type={isSupabaseConfigured ? 'email' : 'text'} autoComplete="username" placeholder={isSupabaseConfigured ? 'Enter your email address' : 'Enter your username'} value={username} onChange={(event) => setUsername(event.target.value)} required disabled={isLoading} />
 
           <div className="password-label">
             <label htmlFor="password">Password</label>
           </div>
           <div className="password-input">
-            <input id="password" name="password" type={isPasswordVisible ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-            <button className="visibility-toggle" type="button" aria-label={isPasswordVisible ? 'Hide password' : 'Show password'} aria-pressed={isPasswordVisible} onClick={() => setIsPasswordVisible((visible) => !visible)}>
+            <input id="password" name="password" type={isPasswordVisible ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(event) => setPassword(event.target.value)} required disabled={isLoading} />
+            <button className="visibility-toggle" type="button" aria-label={isPasswordVisible ? 'Hide password' : 'Show password'} aria-pressed={isPasswordVisible} onClick={() => setIsPasswordVisible((visible) => !visible)} disabled={isLoading}>
               {isPasswordVisible ? (
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 5.1A10.8 10.8 0 0 1 12 4.9c5.2 0 8.7 4.4 9.7 6.1a2 2 0 0 1 0 2c-.4.7-1.2 1.8-2.3 2.8M6.6 6.6C4.1 8.2 2.7 10.7 2.3 11.4a2 2 0 0 0 0 2C3.3 15 6.8 19.1 12 19.1c1.3 0 2.4-.2 3.4-.6" /></svg>
               ) : (
@@ -202,7 +213,11 @@ function App() {
           </div>
 
           {loginMessage && <p className={`login-message ${isLoggedIn || messageType === 'success' ? 'success' : messageType === 'info' ? 'info' : 'error'}`} role="status">{loginMessage}</p>}
-          <button className="login-button" type="submit">Login</button>
+          <button className={`login-button${isLoading ? ' login-button--loading' : ''}`} type="submit" disabled={isLoading} aria-busy={isLoading}>
+            {isLoading ? (
+              <span className="login-spinner" aria-hidden="true" />
+            ) : 'Login'}
+          </button>
         </form>
       </section>
     </main>

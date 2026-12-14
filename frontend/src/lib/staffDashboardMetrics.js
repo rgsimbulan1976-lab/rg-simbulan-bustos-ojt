@@ -58,7 +58,7 @@ export function getStaffDashboardMetrics(rows, staffUserId, today = new Date()) 
     { key: 'active', label: 'Active', filter: 'in-progress', icon: '▶', tone: 'active', count: 0 },
     { key: 'paused', label: 'Paused', filter: 'paused', icon: 'Ⅱ', tone: 'paused', count: 0 },
     { key: 'needsRedo', label: 'Needs redo', filter: 'needs-redo', icon: '↻', tone: 'redo', count: 0 },
-    { key: 'completed', label: 'Completed', filter: 'completed', icon: '✓', tone: 'completed', count: 0 },
+    { key: 'completed', label: 'Served', filter: 'completed', icon: '✓', tone: 'completed', count: 0 },
   ]
   const dailyCompletionCounts = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(`${weekStartKey}T12:00:00`)
@@ -176,12 +176,12 @@ export function getStaffScheduleOrders(rows) {
         || steps[steps.length - 1]
       const scheduleStatus = order.status
         ? ['Completed', 'Cancelled'].includes(order.status)
-          ? 'Done'
+          ? 'Served'
           : ['New', 'Confirmed'].includes(order.status)
             ? 'Pending'
             : 'Active'
         : steps.every((step) => step.status === 'Completed')
-          ? 'Done'
+          ? 'Served'
           : steps.some((step) => ['In Progress', 'Needs Redo'].includes(step.status))
             ? 'Active'
             : 'Pending'

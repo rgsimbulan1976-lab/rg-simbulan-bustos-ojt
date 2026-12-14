@@ -172,7 +172,7 @@ export default function AdminApp() {
   const [notificationWorkspaceError, setNotificationWorkspaceError] = useState('')
   const [page, setPage] = useState(() => {
     const savedPage = sessionStorage.getItem(ADMIN_PAGE_KEY)
-    return ADMIN_PAGES.includes(savedPage) ? savedPage : 'User Management'
+    return ADMIN_PAGES.includes(savedPage) ? savedPage : 'Dashboard'
   })
   const [accounts, setAccounts] = useState([])
   const [departments, setDepartments] = useState([])
@@ -976,7 +976,7 @@ export default function AdminApp() {
                 </fieldset>
               )}
               {modal === 'create' && <label className="account-status-field"><span>Account status</span><select value={form.isActive ? 'Active' : 'Inactive'} onChange={(event) => setAccountActive(event.target.value === 'Active')}><option>Active</option><option>Inactive</option></select></label>}
-              <div className="modal-actions"><button type="button" className="admin-secondary" onClick={requestClose}>Cancel</button><button type="submit" className="admin-primary" disabled={saving}>{saving ? 'Saving...' : modal === 'create' ? 'Create account' : 'Save changes'}</button></div>
+              <div className="modal-actions"><button type="button" className="admin-secondary" onClick={requestClose}>Cancel</button><button type="submit" className="admin-primary" disabled={saving} aria-busy={saving}>{saving ? <span className="btn-spinner" aria-hidden="true" /> : modal === 'create' ? 'Create account' : 'Save changes'}</button></div>
             </form>
           </div>
         </div>

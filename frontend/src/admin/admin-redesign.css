@@ -255,7 +255,7 @@
   color: var(--green) !important;
 }
 
-.admin-shell .nav-link:hover > span:not(.icon) {
+.admin-shell .nav-link:hover>span:not(.icon) {
   transform: none;
 }
 
@@ -317,7 +317,7 @@
   background: var(--surface-soft);
 }
 
-.admin-shell .help-card > span {
+.admin-shell .help-card>span {
   color: var(--text);
   font-size: 0.8125rem;
   font-weight: 700;
@@ -428,7 +428,7 @@
   color: var(--green) !important;
 }
 
-.admin-shell .notification-button > i {
+.admin-shell .notification-button>i {
   top: 2px;
   right: 2px;
   min-width: 18px;
@@ -488,13 +488,13 @@
   box-shadow: var(--shadow-md);
 }
 
-.admin-shell .popover > strong {
+.admin-shell .popover>strong {
   color: var(--text);
   font-size: 0.9375rem;
   font-weight: 700;
 }
 
-.admin-shell .popover > small {
+.admin-shell .popover>small {
   color: var(--muted);
   font-size: 0.75rem;
 }
@@ -504,7 +504,7 @@
   gap: 6px;
 }
 
-.admin-shell .notification-popover > p {
+.admin-shell .notification-popover>p {
   margin: 6px 0;
   color: var(--muted);
   font-size: 0.8125rem;
@@ -564,13 +564,13 @@
   padding: 14px;
 }
 
-.admin-shell .profile-popover > small {
+.admin-shell .profile-popover>small {
   margin-bottom: 6px;
   padding-bottom: 10px;
   font-size: 0.75rem;
 }
 
-.admin-shell .profile-popover > button {
+.admin-shell .profile-popover>button {
   min-height: 40px;
   padding: 8px 10px;
   border-radius: var(--radius-md);
@@ -580,13 +580,13 @@
   align-items: center;
 }
 
-.admin-shell .profile-popover > button:last-child {
+.admin-shell .profile-popover>button:last-child {
   margin-top: 6px;
   padding-top: 10px;
   color: var(--danger);
 }
 
-.admin-shell .profile-popover > button:last-child:hover {
+.admin-shell .profile-popover>button:last-child:hover {
   background: var(--danger-soft);
   color: var(--danger);
 }
@@ -595,7 +595,7 @@
    Page Container
    ========================================================================== */
 .admin-shell .page-content,
-.admin-shell .admin-orders-page > .content-page {
+.admin-shell .admin-orders-page>.content-page {
   max-width: 1440px;
   margin: 0 auto;
   padding: 24px 28px 40px;
@@ -986,7 +986,7 @@
   color: var(--danger);
 }
 
-.admin-shell .admin-metrics article > span:not(.admin-metric-icon) {
+.admin-shell .admin-metrics article>span:not(.admin-metric-icon) {
   padding-right: 44px;
   color: var(--muted);
   font-size: 0.75rem;
@@ -995,7 +995,7 @@
   text-transform: uppercase;
 }
 
-.admin-shell .admin-metrics article > strong {
+.admin-shell .admin-metrics article>strong {
   color: var(--text);
   font-size: 1.75rem;
   font-weight: 700;
@@ -1003,12 +1003,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.admin-shell .admin-metrics article > strong span {
+.admin-shell .admin-metrics article>strong span {
   font-size: 1rem;
   font-weight: 600;
 }
 
-.admin-shell .admin-metrics article > small {
+.admin-shell .admin-metrics article>small {
   margin: 0;
   color: var(--muted);
   font-size: 0.75rem;
@@ -1045,7 +1045,7 @@
   margin-bottom: 14px;
 }
 
-.admin-shell .da-heading > span {
+.admin-shell .da-heading>span {
   font-size: 0.8125rem;
 }
 
@@ -1196,7 +1196,7 @@
 }
 
 .admin-shell .modal-header {
-  padding: 18px 24px;
+  padding: 13px 18px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1209,44 +1209,45 @@
 
 .admin-shell .modal-header h2 {
   color: var(--text);
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 
 .admin-shell .admin-modal form {
-  padding: 20px 24px;
+  padding: 14px 18px;
 }
 
 .admin-shell .admin-modal label,
 .admin-shell .confirm-modal label {
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
-.admin-shell .department-field > legend {
-  font-size: 0.875rem;
+.admin-shell .department-field>legend {
+  font-size: 0.8125rem;
   font-weight: 700;
 }
 
-.admin-shell .department-field > small {
-  font-size: 0.75rem;
+.admin-shell .department-field>small {
+  font-size: 0.7rem;
 }
 
 .admin-shell .department-field .department-option {
-  min-height: 52px;
-  padding: 10px 12px;
+  min-height: 40px;
+  padding: 7px 10px;
   border-radius: var(--radius-md);
-  font-size: 0.75rem;
+  font-size: 0.7rem;
 }
 
 .admin-shell .reactivation-modal .department-field .department-option {
-  min-height: 64px;
-  font-size: 0.8125rem;
+  min-height: 48px;
+  font-size: 0.75rem;
 }
 
 .admin-shell .modal-actions {
-  gap: 10px;
+  gap: 8px;
+  padding: 10px 18px;
 }
 
 .admin-shell .discard-confirm-copy h2,
@@ -1289,7 +1290,7 @@
   border-radius: var(--radius-md);
 }
 
-.admin-shell .order-overview-card > span:not(.order-overview-icon) {
+.admin-shell .order-overview-card>span:not(.order-overview-icon) {
   padding-right: 44px;
   font-size: 0.75rem;
   font-weight: 700;
@@ -1325,7 +1326,7 @@
   padding: 0 12px;
 }
 
-.admin-shell .orders-page-card .filter-toolbar .search-field > span {
+.admin-shell .orders-page-card .filter-toolbar .search-field>span {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
@@ -1383,7 +1384,7 @@
   box-shadow: var(--shadow-md);
 }
 
-.admin-shell .orders-page-card .order-sort-panel > label {
+.admin-shell .orders-page-card .order-sort-panel>label {
   gap: 3px;
   color: var(--text-secondary);
   font-size: 0.6875rem;
@@ -1543,28 +1544,115 @@
 }
 
 /* OrderModal inside Admin */
+.admin-shell .order-modal {
+  width: min(720px, 100%);
+  max-height: min(82vh, 780px);
+}
+
 .admin-shell .order-modal .modal-header,
 .admin-shell .order-modal .form-section,
 .admin-shell .order-modal .modal-actions {
-  padding-left: 24px;
-  padding-right: 24px;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.admin-shell .order-modal .modal-header {
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+
+.admin-shell .order-modal .modal-header h2 {
+  font-size: 1rem;
+}
+
+.admin-shell .order-modal .form-section {
+  gap: 10px;
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+
+.admin-shell .order-modal .form-section>h3 {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .order-modal .modal-actions {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  gap: 8px;
 }
 
 .admin-shell .order-modal .field {
   color: var(--text-secondary);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
 .admin-shell .order-modal .field-label {
-  min-height: 20px;
-  line-height: 20px;
+  min-height: 17px;
+  line-height: 17px;
 }
 
-.admin-shell .order-modal .field > input,
-.admin-shell .order-modal .field > select,
-.admin-shell .order-modal .field > textarea {
+.admin-shell .order-modal .field>input,
+.admin-shell .order-modal .field>select,
+.admin-shell .order-modal .field>textarea {
+  margin-top: 4px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .order-modal .field>textarea {
+  min-height: 72px;
+  padding: 8px 10px;
+}
+
+.admin-shell .department-progress-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 6px;
   margin-top: 6px;
+}
+
+.admin-shell .department-progress-card {
+  min-height: auto;
+  padding: 7px 9px;
+  gap: 7px;
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+
+.admin-shell .department-progress-check {
+  width: 18px;
+  height: 18px;
+  font-size: 0.6rem;
+}
+
+.admin-shell .department-progress-view h3 {
+  font-size: 0.9375rem;
+}
+
+.admin-shell .department-progress-card strong {
+  font-size: 0.72rem;
+}
+
+.admin-shell .department-progress-card small,
+.admin-shell .department-progress-view-link,
+.admin-shell .department-progress-timing {
+  font-size: 0.65rem !important;
+}
+
+.admin-shell .department-progress-timing {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-shell .department-progress-meta {
+  flex-wrap: nowrap;
+  gap: 4px 6px;
+}
+
+.admin-shell .department-progress-section {
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .admin-shell .job-order-items-heading h4 {
@@ -1591,25 +1679,6 @@
   min-height: 40px;
   padding: 8px 12px;
   font-size: 0.75rem;
-}
-
-.admin-shell .department-progress-view h3 {
-  font-size: 1rem;
-}
-
-.admin-shell .department-progress-card {
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-}
-
-.admin-shell .department-progress-card strong {
-  font-size: 0.8125rem;
-}
-
-.admin-shell .department-progress-card small,
-.admin-shell .department-progress-view-link,
-.admin-shell .department-progress-timing {
-  font-size: 0.75rem !important;
 }
 
 /* ==========================================================================
@@ -1723,8 +1792,8 @@
   line-height: 1.4;
 }
 
-.admin-shell .customer-profile-grid .customer-card > small,
-.admin-shell .staff-assignment-card > small {
+.admin-shell .customer-profile-grid .customer-card>small,
+.admin-shell .staff-assignment-card>small {
   min-height: 0;
   margin-top: 4px;
   color: var(--muted);
@@ -1764,7 +1833,7 @@
   margin-top: 10px;
 }
 
-.admin-shell .staff-assignment-card .staff-card-metrics > span {
+.admin-shell .staff-assignment-card .staff-card-metrics>span {
   min-height: 44px;
   padding: 6px 10px;
   gap: 2px;
@@ -1815,7 +1884,7 @@
   font-weight: 700;
 }
 
-.admin-shell .customer-info-grid > div {
+.admin-shell .customer-info-grid>div {
   min-height: 74px;
   padding: 14px 16px;
   border-radius: var(--radius-md);
@@ -1844,7 +1913,7 @@
   font-weight: 700;
 }
 
-.admin-shell .customer-order-identity > span {
+.admin-shell .customer-order-identity>span {
   font-size: 0.75rem;
 }
 
@@ -1925,17 +1994,17 @@
   box-shadow: inset 3px 0 0 var(--green);
 }
 
-.admin-shell .notification-page-copy > strong {
+.admin-shell .notification-page-copy>strong {
   color: var(--text);
   font-size: 0.9375rem;
   font-weight: 600;
 }
 
-.admin-shell .notification-page-item.is-unread .notification-page-copy > strong {
+.admin-shell .notification-page-item.is-unread .notification-page-copy>strong {
   font-weight: 700;
 }
 
-.admin-shell .notification-page-copy > span {
+.admin-shell .notification-page-copy>span {
   color: var(--text-secondary);
   font-size: 0.8125rem;
 }
@@ -2003,7 +2072,7 @@
 }
 
 .admin-shell .report-preset-card small,
-.admin-shell .report-preset-card > span {
+.admin-shell .report-preset-card>span {
   font-size: 0.8125rem;
 }
 
@@ -2019,7 +2088,7 @@
 }
 
 .admin-shell .report-builder-heading p:not(.eyebrow),
-.admin-shell .report-output-header > div > p:last-child {
+.admin-shell .report-output-header>div>p:last-child {
   font-size: 0.8125rem;
 }
 
@@ -2064,12 +2133,12 @@
   flex-basis: 16px;
 }
 
-.admin-shell .report-advanced > summary {
+.admin-shell .report-advanced>summary {
   padding: 14px 18px;
   font-size: 0.875rem;
 }
 
-.admin-shell .report-advanced > summary small {
+.admin-shell .report-advanced>summary small {
   font-size: 0.75rem;
 }
 
@@ -2078,11 +2147,11 @@
   border-top: 1px solid var(--line);
 }
 
-.admin-shell .report-builder-footer > p {
+.admin-shell .report-builder-footer>p {
   font-size: 0.875rem;
 }
 
-.admin-shell .report-summary-grid > div {
+.admin-shell .report-summary-grid>div {
   padding: 14px 16px;
 }
 
@@ -2215,7 +2284,7 @@
   }
 
   .admin-shell .page-content,
-  .admin-shell .admin-orders-page > .content-page {
+  .admin-shell .admin-orders-page>.content-page {
     padding: 20px 16px 36px;
   }
 
@@ -2235,7 +2304,7 @@
   }
 
   .admin-shell .page-content,
-  .admin-shell .admin-orders-page > .content-page {
+  .admin-shell .admin-orders-page>.content-page {
     padding: 16px 12px 32px;
   }
 
@@ -2279,4 +2348,43 @@
   .admin-shell .topbar {
     display: none !important;
   }
+}
+
+/* ── User management modal compact sizing ─────────────────────── */
+.admin-shell .admin-modal {
+  width: min(540px, 100%);
+  max-height: calc(100vh - 40px);
+}
+
+.admin-shell .admin-form-grid {
+  gap: 10px;
+}
+
+.admin-shell .admin-form-grid label,
+.admin-shell .department-field,
+.admin-shell .account-status-field,
+.admin-shell .reset-password {
+  gap: 5px;
+}
+
+.admin-shell .admin-form-grid input,
+.admin-shell .admin-form-grid select,
+.admin-shell .reset-password input {
+  height: 34px;
+  padding: 0 9px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .admin-modal .account-status-field select {
+  height: 34px;
+  padding: 0 8px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .admin-visibility-toggle {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
 }

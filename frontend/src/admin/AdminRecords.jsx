@@ -142,7 +142,7 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
 
   function orderStatus(order) {
     const overdue = order.dueDate && order.dueDate < today && !['Completed', 'Cancelled'].includes(order.status)
-    const label = overdue ? 'Overdue' : order.status === 'Completed' ? 'Finished' : order.status || 'New'
+    const label = overdue ? 'Overdue' : order.status === 'Completed' ? 'Served' : order.status || 'New'
     return <StatusBadge status={overdue ? 'Overdue' : order.status || 'New'} label={label} />
   }
 
@@ -173,7 +173,7 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
 
     <section className="surface-card customer-orders-panel" id={`${idPrefix}-orders-panel`} role="tabpanel" aria-labelledby={`${idPrefix}-${activeTab}-tab`} hidden={activeTab === 'info'}>
       <header className="customer-section-heading customer-orders-heading"><div><p className="eyebrow">ORDER HISTORY</p><h2>{activeTab === 'active' ? 'Active orders' : 'Archived orders'}</h2></div><span>{activeTab === 'active' ? `${activeOrders.length} active` : `${archiveCounts[archiveFilter]} archived`}</span></header>
-      {activeTab === 'archive' && <div className="customer-archive-filters" role="group" aria-label="Filter archived orders">{[['all', 'All'], ['done', 'Done'], ['cancelled', 'Cancelled']].map(([filter, label]) => <button key={filter} type="button" className={archiveFilter === filter ? 'is-active' : ''} aria-pressed={archiveFilter === filter} onClick={() => setArchiveFilter(filter)}>{label}<b>{archiveCounts[filter]}</b></button>)}</div>}
+      {activeTab === 'archive' && <div className="customer-archive-filters" role="group" aria-label="Filter archived orders">{[['all', 'All'], ['done', 'Served'], ['cancelled', 'Cancelled']].map(([filter, label]) => <button key={filter} type="button" className={archiveFilter === filter ? 'is-active' : ''} aria-pressed={archiveFilter === filter} onClick={() => setArchiveFilter(filter)}>{label}<b>{archiveCounts[filter]}</b></button>)}</div>}
       {displayedOrders.length ? <div className="customer-order-list">{displayedOrders.map((order) => <article className="customer-order-row" key={order.id}>
         <div className="customer-order-summary">
           <div className="customer-order-identity"><strong className="customer-order-number">{order.number || 'â€”'}</strong><span>{dateValue(order.createdAt)}</span></div>
@@ -518,7 +518,7 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       .map((account) => ({ id: account.id, name: account.displayName || account.email })),
   }), [accounts, workspace])
 
-  if ((loading || loadError) && page === 'Dashboard') return <div className="page-content admin-page"><AdminOverview workspace={workspace} accounts={accounts} loading={loading} error={loadError} /><DashboardAnalytics orders={[]} loading={loading} error={loadError} onStatus={() => {}} /></div>
+  if ((loading || loadError) && page === 'Dashboard') return <div className="page-content admin-page"><AdminOverview workspace={workspace} accounts={accounts} loading={loading} error={loadError} /><DashboardAnalytics orders={[]} loading={loading} error={loadError} onStatus={() => { }} /></div>
   if (loading) return <div className="page-content admin-page"><div className="admin-empty">Loading shared workspace...</div></div>
   if (loadError) return <div className="page-content admin-page"><div className="admin-notice error" role="alert">{loadError}</div></div>
 
@@ -570,7 +570,7 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
         role="admin"
         onClose={() => setRecordModal('')}
         onSave={(savedOrder) => { void submitOrder(null, savedOrder) }}
-        onAddCustomer={() => {}}
+        onAddCustomer={() => { }}
       />}
 
       {viewOrder && <SecretaryOrderModal
@@ -579,8 +579,8 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
         role="admin"
         readOnly
         onClose={() => setViewOrder(null)}
-        onSave={() => {}}
-        onAddCustomer={() => {}}
+        onSave={() => { }}
+        onAddCustomer={() => { }}
       />}
     </div>
   )

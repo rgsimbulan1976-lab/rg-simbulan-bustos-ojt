@@ -237,7 +237,7 @@ export default function AdminReports({ accounts, workspace, onViewOrder }) {
   const orderPresets = [
     { title: 'Unpaid & Partial', description: 'Outstanding payments, highest balance first.', overrides: { title: 'Unpaid & Partial', paymentStatuses: ['Unpaid', 'Partial'], sortBy: 'balance', sortDirection: 'desc' } },
     { title: 'Due This Week', description: 'Open orders due this week.', overrides: { title: 'Due This Week', dateBy: 'dueDate', ...dateRangeFor('week'), statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)) } },
-    { title: 'Monthly Completed', description: 'Orders completed this month.', overrides: { title: 'Monthly Completed', dateBy: 'completedAt', ...dateRangeFor('month'), statuses: ['Completed'] } },
+    { title: 'Monthly Served', description: 'Orders completed this month.', overrides: { title: 'Monthly Served', dateBy: 'completedAt', ...dateRangeFor('month'), statuses: ['Completed'] } },
     { title: 'Staff Workload', description: 'Open work grouped by staff.', overrides: { title: 'Staff Workload', statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)), groupBy: 'assignedTo' } },
   ]
 
@@ -305,7 +305,7 @@ export default function AdminReports({ accounts, workspace, onViewOrder }) {
     ['This Month', dateRangeFor('month')],
   ]
 
-  const reportModeSwitch = <nav className="report-mode-switch" aria-label="Report type" style={{display: 'flex', gap: '0.5rem', flexWrap: 'wrap'}}>
+  const reportModeSwitch = <nav className="report-mode-switch" aria-label="Report type" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
     <button className={reportView === 'custom' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'custom'} onClick={() => setReportView('custom')}>Custom report</button>
     <button className={reportView === 'accountability' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'accountability'} onClick={() => setReportView('accountability')}>Accountability report</button>
   </nav>
@@ -347,7 +347,7 @@ export default function AdminReports({ accounts, workspace, onViewOrder }) {
           <fieldset className="report-control-group">
             <legend>Date range</legend>
             <div className="report-control-fields">
-              {kind === 'orders' && <label className="field">Date to filter<select value={config.dateBy} onChange={(event) => update('dateBy', event.target.value)}><option value="createdAt">Created date</option><option value="dueDate">Due date</option><option value="completedAt">Completed date</option></select></label>}
+              {kind === 'orders' && <label className="field">Date to filter<select value={config.dateBy} onChange={(event) => update('dateBy', event.target.value)}><option value="createdAt">Created date</option><option value="dueDate">Due date</option><option value="completedAt">Served date</option></select></label>}
               <label className="field">From<input type="date" value={config.fromDate} onChange={(event) => update('fromDate', event.target.value)} /></label>
               <label className="field">To<input type="date" value={config.toDate} onChange={(event) => update('toDate', event.target.value)} /></label>
             </div>
