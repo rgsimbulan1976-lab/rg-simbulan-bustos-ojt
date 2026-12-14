@@ -1,0 +1,10 @@
+# R.G. Simbulan Job Order Management System
+# Disallow all role-specific dashboards from being indexed — they require auth.
+User-agent: *
+Disallow: /src/admin/
+Disallow: /src/secretary/
+Disallow: /src/staff/
+Disallow: /admin/
+Disallow: /secretary/
+Disallow: /staff/
+Allow: /

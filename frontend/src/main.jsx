@@ -1,5 +1,7 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import ErrorBoundary from './shared/ErrorBoundary'
+import { reportWebVitals } from './lib/webVitals'
 import './login.css'
 import logo from './viber_image_2026-12-01_13-03-53-342.png'
 import buildingImage from './simbulan-building-enhanced.png'
@@ -208,5 +210,7 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(
-  <StrictMode><App /></StrictMode>,
+  <StrictMode><ErrorBoundary><App /></ErrorBoundary></StrictMode>,
 )
+
+reportWebVitals()
