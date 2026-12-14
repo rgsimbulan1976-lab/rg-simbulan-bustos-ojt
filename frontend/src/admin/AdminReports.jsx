@@ -235,10 +235,10 @@ export default function AdminReports({ accounts, workspace, onViewOrder }) {
   }, [generated, workspace.orders, accounts, staffById])
 
   const orderPresets = [
-    { title: 'Unpaid & Partial Balances', description: 'Outstanding payments, highest balance first.', overrides: { title: 'Unpaid & Partial Balances', paymentStatuses: ['Unpaid', 'Partial'], sortBy: 'balance', sortDirection: 'desc' } },
-    { title: 'Due This Week', description: 'Open orders due Monday through Sunday.', overrides: { title: 'Due This Week', dateBy: 'dueDate', ...dateRangeFor('week'), statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)) } },
-    { title: 'Monthly Completed Orders', description: 'Orders completed this month.', overrides: { title: 'Monthly Completed Orders', dateBy: 'completedAt', ...dateRangeFor('month'), statuses: ['Completed'] } },
-    { title: 'Staff Workload', description: 'Open work grouped by assigned staff.', overrides: { title: 'Staff Workload', statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)), groupBy: 'assignedTo' } },
+    { title: 'Unpaid & Partial', description: 'Outstanding payments, highest balance first.', overrides: { title: 'Unpaid & Partial', paymentStatuses: ['Unpaid', 'Partial'], sortBy: 'balance', sortDirection: 'desc' } },
+    { title: 'Due This Week', description: 'Open orders due this week.', overrides: { title: 'Due This Week', dateBy: 'dueDate', ...dateRangeFor('week'), statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)) } },
+    { title: 'Monthly Completed', description: 'Orders completed this month.', overrides: { title: 'Monthly Completed', dateBy: 'completedAt', ...dateRangeFor('month'), statuses: ['Completed'] } },
+    { title: 'Staff Workload', description: 'Open work grouped by staff.', overrides: { title: 'Staff Workload', statuses: ORDER_STATUSES.filter((status) => !CLOSED_STATUSES.includes(status)), groupBy: 'assignedTo' } },
   ]
 
   function applyPreset(overrides) {
@@ -305,9 +305,9 @@ export default function AdminReports({ accounts, workspace, onViewOrder }) {
     ['This Month', dateRangeFor('month')],
   ]
 
-  const reportModeSwitch = <nav className="report-mode-switch" aria-label="Report type">
-    <button className={reportView === 'custom' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'custom'} onClick={() => setReportView('custom')}>Custom workspace reports</button>
-    <button className={reportView === 'accountability' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'accountability'} onClick={() => setReportView('accountability')}>Operational accountability</button>
+  const reportModeSwitch = <nav className="report-mode-switch" aria-label="Report type" style={{display: 'flex', gap: '0.5rem', flexWrap: 'wrap'}}>
+    <button className={reportView === 'custom' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'custom'} onClick={() => setReportView('custom')}>Custom report</button>
+    <button className={reportView === 'accountability' ? 'is-selected' : ''} type="button" aria-pressed={reportView === 'accountability'} onClick={() => setReportView('accountability')}>Accountability report</button>
   </nav>
 
   if (reportView === 'accountability') {

@@ -1,0 +1,2282 @@
+/*
+ * Admin Redesign — Presentation Layer Only
+ * Imported exclusively by admin/entry.jsx and scoped to .admin-shell
+ * (plus admin-bundle portals) so Secretary and Staff remain untouched.
+ */
+
+.admin-shell {
+  --canvas: #f5f7f6;
+  --surface: #ffffff;
+  --surface-soft: #f8faf9;
+  --surface-subtle: #eff4f1;
+  --line: #e2e8e4;
+  --line-strong: #c8d3cc;
+  --text: #17241d;
+  --text-secondary: #34433a;
+  --muted: #56665c;
+  --da-muted: #56665c;
+
+  --green: #176d43;
+  --green-dark: #105734;
+  --green-soft: #eaf5ee;
+  --green-border: #b7d9c4;
+
+  --danger: #c3394b;
+  --danger-dark: #9f2939;
+  --danger-soft: #ffeded;
+  --danger-border: #efc7cb;
+
+  --warn-text: #9d7019;
+  --warn-soft: #fff4df;
+  --info-text: #2563b5;
+  --info-soft: #eaf3ff;
+
+  --adm-font: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --shadow-xs: 0 1px 2px rgb(23 36 29 / 4%);
+  --shadow-sm: 0 1px 3px rgb(23 36 29 / 6%), 0 1px 2px rgb(23 36 29 / 4%);
+  --shadow-md: 0 10px 24px rgb(23 36 29 / 8%), 0 2px 6px rgb(23 36 29 / 4%);
+  --shadow-lg: 0 20px 44px rgb(23 36 29 / 14%), 0 4px 12px rgb(23 36 29 / 6%);
+  --shadow: var(--shadow-sm);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  --focus-ring: 0 0 0 3px rgb(23 109 67 / 22%);
+
+  font-family: var(--adm-font);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-shell[data-theme="dark"] {
+  --canvas: #111a16;
+  --surface: #19241e;
+  --surface-soft: #202d25;
+  --surface-subtle: #26352c;
+  --line: #2b3a31;
+  --line-strong: #3b4d42;
+  --text: #e9f1eb;
+  --text-secondary: #c9d5cd;
+  --muted: #9eb0a4;
+  --da-muted: #9eb0a4;
+
+  --green: #48ad78;
+  --green-dark: #238854;
+  --green-soft: #213d2d;
+  --green-border: #326448;
+
+  --danger: #f07b88;
+  --danger-dark: #d85c6b;
+  --danger-soft: #3a1f24;
+  --danger-border: #6e353d;
+
+  --warn-text: #e6b955;
+  --warn-soft: #352b17;
+  --info-text: #75a9f0;
+  --info-soft: #1d2d42;
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 20%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 24%), 0 1px 2px rgb(0 0 0 / 16%);
+  --shadow-md: 0 10px 26px rgb(0 0 0 / 32%);
+  --shadow-lg: 0 20px 48px rgb(0 0 0 / 44%);
+  --shadow: var(--shadow-sm);
+  --focus-ring: 0 0 0 3px rgb(72 173 120 / 28%);
+}
+
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.admin-shell h4,
+.admin-shell h5,
+.admin-shell strong {
+  font-family: var(--adm-font);
+}
+
+.admin-shell :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible,
+.order-action-list button:focus-visible,
+.app-alert :is(button):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+/* ==========================================================================
+   Typography & Page Headers
+   ========================================================================== */
+.admin-shell .eyebrow,
+.admin-shell .da-eyebrow,
+.admin-shell .admin-eyebrow {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--green);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-shell .page-header,
+.admin-shell .admin-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+}
+
+.admin-shell .admin-header {
+  margin-bottom: 20px;
+}
+
+.admin-shell .page-header h1,
+.admin-shell .admin-header h1 {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: clamp(1.375rem, 2vw, 1.625rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.admin-shell .muted {
+  color: var(--muted);
+}
+
+.admin-shell .page-header .muted,
+.admin-shell .admin-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.admin-shell .section-heading h2,
+.admin-shell .admin-section-heading h2,
+.admin-shell .da-heading h2,
+.admin-shell .da-card h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+/* ==========================================================================
+   Shared Shell: Sidebar & Topbar
+   ========================================================================== */
+.admin-shell .app-sidebar {
+  width: 256px;
+  padding: 20px 14px 16px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  transition: width 0.22s ease, transform 0.22s ease;
+}
+
+.admin-shell .dashboard-main {
+  margin-left: 256px;
+  transition: margin-left 0.22s ease;
+}
+
+.admin-shell.sidebar-collapsed .app-sidebar {
+  width: 76px;
+  padding: 20px 10px 16px;
+}
+
+.admin-shell.sidebar-collapsed .dashboard-main {
+  margin-left: 76px;
+}
+
+.admin-shell .brand-lockup {
+  min-height: 96px;
+  gap: 8px;
+  padding: 4px 8px 18px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+}
+
+.admin-shell .brand-lockup img {
+  width: 108px;
+  max-height: 68px;
+}
+
+.admin-shell .brand-lockup strong {
+  color: var(--green);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.admin-shell.sidebar-collapsed .brand-lockup {
+  min-height: 60px;
+  padding: 2px 0 14px;
+}
+
+.admin-shell.sidebar-collapsed .brand-lockup img {
+  width: 38px;
+  max-height: 38px;
+}
+
+.admin-shell .sidebar-label {
+  padding: 12px 12px 6px;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-shell .primary-nav {
+  display: grid;
+  gap: 3px;
+}
+
+.admin-shell .nav-link {
+  min-height: 40px;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary) !important;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-shell .nav-link:hover {
+  background: var(--surface-soft);
+  color: var(--green) !important;
+}
+
+.admin-shell .nav-link:hover > span:not(.icon) {
+  transform: none;
+}
+
+.admin-shell .nav-link.nav-active {
+  background: var(--green-soft);
+  color: var(--green) !important;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--green);
+}
+
+.admin-shell.sidebar-collapsed .nav-link.nav-active {
+  box-shadow: none;
+}
+
+.admin-shell .nav-link b {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.admin-shell .icon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.85;
+}
+
+.admin-shell .sidebar-collapse-toggle {
+  top: 26px;
+  right: -14px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text-secondary) !important;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .sidebar-collapse-toggle:hover {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+  color: var(--green) !important;
+  transform: none;
+}
+
+.admin-shell .sidebar-bottom {
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.admin-shell .help-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+}
+
+.admin-shell .help-card > span {
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.admin-shell .help-card small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.admin-shell .help-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 4px 0;
+  color: var(--green) !important;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.admin-shell .help-card button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+/* Topbar — solid SaaS header (no glassmorphism) */
+.admin-shell .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  min-height: 64px;
+  margin: 0;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  backdrop-filter: none;
+}
+
+.admin-shell .breadcrumb {
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.admin-shell .breadcrumb b {
+  color: var(--line-strong);
+  font-weight: 400;
+}
+
+.admin-shell .breadcrumb strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.admin-shell .topbar-actions {
+  gap: 8px;
+}
+
+.admin-shell .top-icon-button,
+.admin-shell .icon-button,
+.admin-shell .mobile-menu {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted) !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-shell .top-icon-button,
+.admin-shell .icon-button {
+  display: inline-grid;
+}
+
+.admin-shell .mobile-menu {
+  display: none;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text) !important;
+}
+
+.admin-shell .mobile-menu svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.admin-shell .top-icon-button:hover,
+.admin-shell .icon-button:hover {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--green) !important;
+}
+
+.admin-shell .notification-button > i {
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  width: auto;
+  height: 18px;
+  padding: 0 4px;
+  border: 2px solid var(--surface);
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-shell .profile-button {
+  gap: 10px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .profile-button:hover {
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
+.admin-shell .profile-button strong {
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .profile-button small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.admin-shell .avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* Popovers */
+.admin-shell .popover {
+  top: calc(100% + 8px);
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-shell .popover > strong {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.admin-shell .popover > small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.admin-shell .notification-popover {
+  width: min(390px, calc(100vw - 24px));
+  gap: 6px;
+}
+
+.admin-shell .notification-popover > p {
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.admin-shell .notification-entry {
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.admin-shell .notification-item-open {
+  min-height: 44px;
+  padding: 8px 10px;
+  gap: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .notification-dot {
+  margin-top: 5px;
+}
+
+.admin-shell .notification-item-copy small {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.admin-shell .notification-dismiss {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: var(--radius-sm);
+}
+
+.admin-shell .notification-view-all {
+  min-height: 38px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.admin-shell .notification-view-all:hover {
+  background: var(--green-border);
+  color: var(--green-dark);
+}
+
+.admin-shell .profile-popover {
+  width: 236px;
+  gap: 4px;
+  padding: 14px;
+}
+
+.admin-shell .profile-popover > small {
+  margin-bottom: 6px;
+  padding-bottom: 10px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .profile-popover > button {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  align-items: center;
+}
+
+.admin-shell .profile-popover > button:last-child {
+  margin-top: 6px;
+  padding-top: 10px;
+  color: var(--danger);
+}
+
+.admin-shell .profile-popover > button:last-child:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ==========================================================================
+   Page Container
+   ========================================================================== */
+.admin-shell .page-content,
+.admin-shell .admin-orders-page > .content-page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 28px 40px;
+}
+
+.admin-shell .content-page {
+  gap: 20px;
+}
+
+/* ==========================================================================
+   Shared Buttons, Cards, Badges, Inputs & Tables
+   ========================================================================== */
+.admin-shell .button,
+.admin-shell .admin-primary,
+.admin-shell .admin-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text) !important;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: var(--shadow-xs);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.admin-shell .button:hover:not(:disabled),
+.admin-shell .admin-secondary:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+}
+
+.admin-shell .button-primary,
+.admin-shell .admin-primary {
+  border-color: var(--green);
+  background: var(--green);
+  color: #ffffff !important;
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell[data-theme="dark"] .button-primary,
+.admin-shell[data-theme="dark"] .admin-primary,
+.admin-shell[data-theme="dark"] .orders-page-card .date-range-days button.is-selected {
+  border-color: #2c8f5c;
+  background: #1d7548;
+  color: #ffffff !important;
+}
+
+.admin-shell .button-primary:hover:not(:disabled),
+.admin-shell .admin-primary:hover:not(:disabled) {
+  border-color: var(--green-dark);
+  background: var(--green-dark);
+  transform: none;
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell[data-theme="dark"] .button-primary:hover:not(:disabled),
+.admin-shell[data-theme="dark"] .admin-primary:hover:not(:disabled) {
+  border-color: #36a36b;
+  background: #17623c;
+}
+
+.admin-shell .button-quiet,
+.admin-shell .admin-text-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--green) !important;
+  box-shadow: none;
+}
+
+.admin-shell .button-quiet:hover:not(:disabled),
+.admin-shell .admin-text-button:hover:not(:disabled) {
+  background: var(--green-soft);
+}
+
+.admin-shell .button-danger,
+.admin-shell .discard-confirm-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff !important;
+}
+
+.admin-shell .button-danger:hover:not(:disabled),
+.admin-shell .discard-confirm-danger:hover:not(:disabled) {
+  border-color: var(--danger-dark);
+  background: var(--danger-dark);
+  transform: none;
+}
+
+.admin-shell .button-small {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .surface-card,
+.admin-shell .admin-panel,
+.admin-shell .da-kpi,
+.admin-shell .da-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .count-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-notice {
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-notice.error {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.admin-shell .admin-empty,
+.admin-shell .empty-state {
+  padding: 36px 20px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .admin-empty strong,
+.admin-shell .empty-state strong {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+/* Badges & Pills */
+.admin-shell .da-status,
+.admin-shell .status-badge,
+.admin-shell .payment-pill,
+.admin-shell .priority,
+.admin-shell .customer-status,
+.admin-shell .staff-active-indicator,
+.admin-shell .staff-process-status,
+.admin-shell .role-pill,
+.admin-shell .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.admin-shell .role-pill.admin {
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.admin-shell .role-pill.secretary {
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.admin-shell .role-pill.staff {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.admin-shell .status-pill.active,
+.admin-shell .customer-status-active {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.admin-shell .status-pill.inactive,
+.admin-shell .customer-status-done {
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
+.admin-shell .status-pill.resigned {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.admin-shell .customer-status-pending {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+/* Inputs & Form Controls */
+.admin-shell :is(.admin-toolbar input, .admin-toolbar select, .admin-form-grid input, .admin-form-grid select, .reset-password input, .handover-select select, .account-status-field select, .field input, .field select, .field textarea) {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-shell :is(.admin-toolbar input, .admin-toolbar select, .admin-form-grid input, .admin-form-grid select, .reset-password input, .handover-select select, .field input, .field select, .field textarea):focus {
+  border-color: var(--green);
+  box-shadow: var(--focus-ring);
+  outline: 0;
+}
+
+.admin-shell .field {
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .field-error {
+  color: var(--danger);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .search-field {
+  min-height: 40px;
+  padding: 0 12px;
+  gap: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.admin-shell .search-field:focus-within {
+  border-color: var(--green);
+  box-shadow: var(--focus-ring);
+}
+
+.admin-shell .search-field input,
+.admin-shell .search-field input:focus,
+.admin-shell .search-field input:focus-visible {
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+  font-size: 0.875rem;
+}
+
+/* Shared Data Tables */
+.admin-shell .data-table,
+.admin-shell .admin-table {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .data-table th,
+.admin-shell .admin-table th {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-shell .data-table td,
+.admin-shell .admin-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.admin-shell .data-table tbody tr:hover,
+.admin-shell .admin-table tbody tr:hover {
+  background: var(--surface-soft);
+}
+
+.admin-shell .link-button {
+  color: var(--green) !important;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.admin-shell .link-button:hover {
+  text-decoration: underline;
+}
+
+/* ==========================================================================
+   Admin Metrics (Dashboard & User Management)
+   ========================================================================== */
+.admin-shell .admin-metrics {
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.admin-shell .admin-metrics article {
+  position: relative;
+  display: grid;
+  min-height: 114px;
+  align-content: start;
+  gap: 6px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  animation: none;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-shell .admin-metrics article:hover {
+  transform: translateY(-1px);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .admin-metrics article::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  content: "";
+  background: var(--green);
+}
+
+.admin-shell .admin-metrics article:nth-child(2) {
+  border-top: 1px solid var(--line);
+}
+
+.admin-shell .admin-metrics article:nth-child(2)::before {
+  background: #d49b35;
+}
+
+.admin-shell .admin-metrics article:nth-child(3)::before {
+  background: #2563b5;
+}
+
+.admin-shell .admin-metrics article:nth-child(4)::before {
+  background: var(--danger);
+}
+
+.admin-shell .admin-metric-icon {
+  top: 16px;
+  right: 16px;
+  left: auto;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.admin-shell .admin-metrics article:nth-child(2) .admin-metric-icon {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.admin-shell .admin-metrics article:nth-child(3) .admin-metric-icon {
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.admin-shell .admin-metrics article:nth-child(4) .admin-metric-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.admin-shell .admin-metrics article > span:not(.admin-metric-icon) {
+  padding-right: 44px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-shell .admin-metrics article > strong {
+  color: var(--text);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .admin-metrics article > strong span {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-metrics article > small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+/* Override user-management-page's old metric card layout to match Dashboard */
+.admin-shell .user-management-page .admin-metrics article {
+  display: grid;
+  min-height: 114px;
+  padding: 18px 20px;
+}
+
+.admin-shell .user-management-page .admin-metrics article::after {
+  display: none;
+}
+
+.admin-shell .user-management-page .admin-metric-icon {
+  top: 16px;
+  right: 16px;
+  left: auto;
+  width: 36px;
+  height: 36px;
+}
+
+/* ==========================================================================
+   Admin Dashboard (Analytics + Recent Orders & Activity)
+   ========================================================================== */
+.admin-shell .da-analytics {
+  margin-bottom: 20px;
+}
+
+.admin-shell .da-heading {
+  margin-bottom: 14px;
+}
+
+.admin-shell .da-heading > span {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .da-charts {
+  gap: 16px;
+}
+
+.admin-shell .da-card {
+  padding: 20px;
+}
+
+.admin-shell .da-ranges button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .da-select {
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .da-chart-meta {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .da-tooltip {
+  font-size: 0.75rem;
+}
+
+.admin-shell .da-legend button {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-dashboard-bottom {
+  grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr);
+  gap: 16px;
+}
+
+.admin-shell .admin-dashboard-orders .admin-section-heading,
+.admin-shell .admin-dashboard-activity .admin-section-heading {
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-shell .admin-dashboard-orders .admin-table td:first-child small {
+  font-size: 0.75rem;
+}
+
+.admin-shell .admin-order-status {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-dashboard-activity .activity-feed {
+  padding: 4px 20px 12px;
+}
+
+.admin-shell .admin-dashboard-activity .activity-item {
+  padding: 11px 0;
+}
+
+.admin-shell .admin-dashboard-activity .activity-item p {
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.admin-shell .admin-dashboard-activity .activity-item small {
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+
+/* ==========================================================================
+   User Management Toolbar, Table, Action Menu & Modals
+   ========================================================================== */
+.admin-shell .user-management-page .admin-toolbar {
+  padding: 14px 16px;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.admin-shell .user-management-page .admin-toolbar input,
+.admin-shell .user-management-page .admin-toolbar select {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .user-management-page .admin-toolbar-create {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .user-management-page .admin-table td {
+  height: auto;
+  padding: 12px 14px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .user-management-page .admin-action-trigger {
+  height: 34px;
+  padding: 0 11px;
+  border-color: var(--line-strong);
+  border-radius: var(--radius-md);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .user-management-page .admin-action-menu-list {
+  min-width: 184px;
+  padding: 6px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+.admin-shell .user-management-page .admin-action-menu-list button {
+  height: 36px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Admin Modals */
+.admin-shell .modal-backdrop {
+  background: rgb(17 26 22 / 48%);
+  backdrop-filter: none;
+}
+
+.admin-shell .admin-modal,
+.admin-shell .confirm-modal,
+.admin-shell .order-modal,
+.admin-shell .proof-modal {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.admin-shell .modal-header {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-shell .modal-header span {
+  color: var(--green);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.admin-shell .modal-header h2 {
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.admin-shell .admin-modal form {
+  padding: 20px 24px;
+}
+
+.admin-shell .admin-modal label,
+.admin-shell .confirm-modal label {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .department-field > legend {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.admin-shell .department-field > small {
+  font-size: 0.75rem;
+}
+
+.admin-shell .department-field .department-option {
+  min-height: 52px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  font-size: 0.75rem;
+}
+
+.admin-shell .reactivation-modal .department-field .department-option {
+  min-height: 64px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .modal-actions {
+  gap: 10px;
+}
+
+.admin-shell .discard-confirm-copy h2,
+.admin-shell .confirm-modal h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.admin-shell .discard-confirm-copy p,
+.admin-shell .confirm-modal p,
+.admin-shell .handover-note {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   Job Orders Page (Shared SecretaryOrdersPage & SecretaryOrderModal)
+   ========================================================================== */
+.admin-shell .order-overview-grid {
+  gap: 14px;
+}
+
+.admin-shell .order-overview-card {
+  min-height: 114px;
+  padding: 18px 20px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .order-overview-card .order-overview-icon {
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .order-overview-card > span:not(.order-overview-icon) {
+  padding-right: 44px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.admin-shell .order-overview-card strong {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .order-overview-card small {
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.admin-shell .orders-page-card {
+  overflow: visible;
+}
+
+.admin-shell .orders-page-card .filter-toolbar {
+  padding: 16px 20px;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+}
+
+.admin-shell .orders-page-card .filter-toolbar .search-field {
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.admin-shell .orders-page-card .filter-toolbar .search-field > span {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  font-size: 0;
+  background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.admin-shell .orders-page-card .filter-toolbar .search-field input,
+.admin-shell .orders-page-card .filter-toolbar .search-field input:focus,
+.admin-shell .orders-page-card .filter-toolbar .search-field input:focus-visible {
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+  font-size: 0.875rem;
+}
+
+.admin-shell .orders-page-card .order-sort-trigger {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .orders-page-card .order-sort-trigger:hover {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+/* Compact Sort & filter popover (aligned cleanly from right edge on Admin) */
+.admin-shell .orders-page-card .order-sort-panel {
+  left: auto;
+  right: 0;
+  z-index: 30;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(268px, calc(100vw - 24px));
+  max-height: min(420px, 75vh);
+  overflow-y: auto;
+  padding: 10px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-shell .orders-page-card .order-sort-panel > label {
+  gap: 3px;
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.admin-shell .orders-page-card .order-sort-panel select {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.75rem;
+}
+
+.admin-shell .orders-page-card .date-range-picker {
+  padding-top: 6px;
+}
+
+.admin-shell .orders-page-card .date-range-picker legend {
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.admin-shell .orders-page-card .date-range-value {
+  margin: 1px 0 4px;
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .orders-page-card .date-range-calendar-header {
+  grid-template-columns: 22px 1fr 22px;
+  margin-bottom: 2px;
+}
+
+.admin-shell .orders-page-card .date-range-calendar-header strong {
+  font-size: 0.75rem;
+}
+
+.admin-shell .orders-page-card .date-range-calendar-header button {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+.admin-shell .orders-page-card .date-range-weekdays {
+  margin-bottom: 2px;
+  font-size: 0.625rem;
+}
+
+.admin-shell .orders-page-card .date-range-days button {
+  height: 21px;
+  min-height: 21px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .orders-page-card .order-sort-actions {
+  padding-top: 2px;
+  gap: 6px;
+}
+
+.admin-shell .orders-page-card .order-sort-actions .button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .orders-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+}
+
+.admin-shell .orders-table td {
+  padding: 13px 14px;
+  vertical-align: middle;
+}
+
+.admin-shell .orders-table th:first-child,
+.admin-shell .orders-table td:first-child {
+  width: 44px;
+  text-align: center;
+}
+
+.admin-shell .orders-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.admin-shell .current-department-progress {
+  gap: 10px;
+  color: var(--green);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .department-step-dots {
+  gap: 8px;
+}
+
+.admin-shell .department-step-dots i {
+  width: 10px;
+  height: 10px;
+}
+
+.admin-shell .orders-table .order-action-trigger {
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.order-action-list {
+  min-width: 164px;
+  padding: 6px;
+  border: 1px solid var(--line, #e2e8e4);
+  border-radius: 10px;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 12px 28px rgb(23 36 29 / 14%);
+}
+
+.order-action-list button {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  gap: 10px;
+}
+
+.order-action-list .order-action-icon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.admin-shell .pagination {
+  padding: 14px 18px;
+  font-size: 0.8125rem;
+}
+
+/* OrderModal inside Admin */
+.admin-shell .order-modal .modal-header,
+.admin-shell .order-modal .form-section,
+.admin-shell .order-modal .modal-actions {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.admin-shell .order-modal .field {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .order-modal .field-label {
+  min-height: 20px;
+  line-height: 20px;
+}
+
+.admin-shell .order-modal .field > input,
+.admin-shell .order-modal .field > select,
+.admin-shell .order-modal .field > textarea {
+  margin-top: 6px;
+}
+
+.admin-shell .job-order-items-heading h4 {
+  font-size: 0.9375rem;
+}
+
+.admin-shell .job-order-items-heading p {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .job-item-table th {
+  padding: 10px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .job-item-table input,
+.admin-shell .job-item-table select,
+.admin-shell .job-order-items-table .job-item-amount,
+.admin-shell .material-item-table td {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .department-checkbox {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .department-progress-view h3 {
+  font-size: 1rem;
+}
+
+.admin-shell .department-progress-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .department-progress-card strong {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .department-progress-card small,
+.admin-shell .department-progress-view-link,
+.admin-shell .department-progress-timing {
+  font-size: 0.75rem !important;
+}
+
+/* ==========================================================================
+   Customers & Staff Pages (Compact Cards + Detail Views)
+   ========================================================================== */
+.admin-shell .customer-filter-bar,
+.admin-shell .customer-detail-tabs,
+.admin-shell .report-mode-switch {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .customer-filter-bar button,
+.admin-shell .customer-detail-tabs button,
+.admin-shell .customer-archive-filters button,
+.admin-shell .report-mode-switch button {
+  min-height: 36px;
+  padding: 6px 14px;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .customer-filter-bar button:hover,
+.admin-shell .customer-detail-tabs button:hover,
+.admin-shell .report-mode-switch button:hover {
+  background: var(--surface-soft);
+  color: var(--green);
+}
+
+.admin-shell .customer-filter-bar button.is-active,
+.admin-shell .customer-detail-tabs button.is-active,
+.admin-shell .customer-archive-filters button.is-active,
+.admin-shell .report-mode-switch button.is-selected {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.admin-shell .customer-filter-bar b,
+.admin-shell .customer-detail-tabs button b,
+.admin-shell .customer-archive-filters button b {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.admin-shell .customer-grid.customer-profile-grid,
+.admin-shell .staff-grid.staff-assignment-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  gap: 14px;
+}
+
+.admin-shell .customer-profile-grid .customer-card,
+.admin-shell .staff-assignment-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-shell .customer-profile-grid .customer-card:hover,
+.admin-shell .staff-assignment-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--green-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .customer-profile-grid .customer-card-header .avatar,
+.admin-shell .staff-assignment-card .staff-card-header .avatar {
+  width: 34px;
+  height: 34px;
+  flex-basis: 34px;
+  font-size: 0.75rem;
+}
+
+.admin-shell .customer-profile-grid .customer-card h3,
+.admin-shell .staff-assignment-card h3 {
+  margin: 10px 0 4px;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.admin-shell .customer-profile-grid .customer-card p,
+.admin-shell .staff-assignment-card p {
+  margin: 2px 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.admin-shell .customer-profile-grid .customer-card > small,
+.admin-shell .staff-assignment-card > small {
+  min-height: 0;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.admin-shell .customer-profile-grid .customer-card-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .customer-profile-grid .customer-card-open,
+.admin-shell .staff-assignment-card .staff-card-open {
+  width: 100%;
+  min-height: 32px;
+  margin: 10px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--green) !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .customer-profile-grid .customer-card-open:hover,
+.admin-shell .staff-assignment-card .staff-card-open:hover {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics {
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics > span {
+  min-height: 44px;
+  padding: 6px 10px;
+  gap: 2px;
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics b {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics small {
+  color: var(--muted);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics .is-alert {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+
+.admin-shell .staff-assignment-card .staff-card-metrics .is-alert b,
+.admin-shell .staff-assignment-card .staff-card-metrics .is-alert small {
+  color: var(--danger);
+}
+
+.admin-shell .staff-assignment-card .staff-card-activity {
+  min-height: 0;
+  margin-top: 10px !important;
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 0.75rem !important;
+  line-height: 1.4;
+}
+
+/* Customer & Staff Detail Pages */
+.admin-shell .customer-info-panel,
+.admin-shell .customer-orders-panel {
+  padding: 24px;
+}
+
+.admin-shell .customer-section-heading h2 {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.admin-shell .customer-info-grid > div {
+  min-height: 74px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+}
+
+.admin-shell .customer-info-grid dt,
+.admin-shell .customer-info-more h3 {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.admin-shell .customer-info-grid dd,
+.admin-shell .customer-info-more p {
+  font-size: 0.875rem;
+}
+
+.admin-shell .customer-order-summary {
+  grid-template-columns: minmax(0, 1.4fr) auto auto;
+  min-height: 64px;
+  gap: 14px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .customer-order-number {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.admin-shell .customer-order-identity > span {
+  font-size: 0.75rem;
+}
+
+.admin-shell .staff-process-filters button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .staff-process-row {
+  padding: 14px 8px;
+  gap: 14px;
+}
+
+.admin-shell .staff-process-order strong {
+  font-size: 0.875rem;
+}
+
+.admin-shell .staff-process-order span {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .staff-process-order small {
+  font-size: 0.75rem;
+}
+
+/* ==========================================================================
+   Notifications Page
+   ========================================================================== */
+.admin-shell .secretary-notifications-page .admin-notifications-list {
+  overflow: hidden;
+}
+
+.admin-shell .notification-center-toolbar {
+  padding: 14px 20px;
+  gap: 12px;
+  background: var(--surface);
+}
+
+.admin-shell .notification-center-filters {
+  display: inline-flex;
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.admin-shell .notification-center-filters button {
+  min-height: 34px;
+  padding: 6px 12px;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .notification-center-filters button.is-selected {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--green);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .notification-center-filters b {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.admin-shell .notification-page-item {
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.admin-shell .notification-page-item.is-unread {
+  background: color-mix(in srgb, var(--green-soft) 55%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--green);
+}
+
+.admin-shell .notification-page-copy > strong {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.admin-shell .notification-page-item.is-unread .notification-page-copy > strong {
+  font-weight: 700;
+}
+
+.admin-shell .notification-page-copy > span {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.admin-shell .notification-page-meta span {
+  padding: 3px 9px;
+  border: 1px solid var(--green-border);
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.admin-shell .notification-page-meta time {
+  font-size: 0.75rem;
+}
+
+.admin-shell .notification-page-dismiss {
+  font-size: 0.75rem;
+  color: var(--green);
+}
+
+.admin-shell .admin-notification-empty {
+  padding: 44px 20px;
+}
+
+.admin-shell .admin-notification-empty strong {
+  display: block;
+  font-size: 0.9375rem;
+}
+
+.admin-shell .admin-notification-empty p {
+  font-size: 0.8125rem;
+}
+
+/* ==========================================================================
+   Reports & Accountability Reports
+   ========================================================================== */
+.admin-shell .report-mode-switch {
+  margin-bottom: 4px !important;
+}
+
+.admin-shell .report-preset-grid {
+  gap: 14px;
+}
+
+.admin-shell .report-preset-card {
+  min-height: 132px;
+  padding: 18px 20px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .report-preset-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--green);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .report-preset-card strong {
+  font-size: 0.9375rem;
+}
+
+.admin-shell .report-preset-card small,
+.admin-shell .report-preset-card > span {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .report-builder,
+.admin-shell .report-output {
+  gap: 20px;
+  padding: 24px;
+}
+
+.admin-shell .report-builder-heading h2,
+.admin-shell .report-output-header h2 {
+  font-size: 1.0625rem;
+}
+
+.admin-shell .report-builder-heading p:not(.eyebrow),
+.admin-shell .report-output-header > div > p:last-child {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .report-control-group {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.admin-shell .report-control-group legend {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.admin-shell .report-control-group .field {
+  font-size: 0.75rem;
+}
+
+.admin-shell .report-control-group .field input,
+.admin-shell .report-control-group .field select,
+.admin-shell .admin-report-heading-fields input,
+.admin-shell .admin-report-heading-fields select {
+  min-height: 38px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .report-control-hint,
+.admin-shell .report-column-actions {
+  font-size: 0.75rem;
+}
+
+.admin-shell .report-check {
+  min-height: 28px;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+
+.admin-shell .report-check input {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+.admin-shell .report-advanced > summary {
+  padding: 14px 18px;
+  font-size: 0.875rem;
+}
+
+.admin-shell .report-advanced > summary small {
+  font-size: 0.75rem;
+}
+
+.admin-shell .report-builder-footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-shell .report-builder-footer > p {
+  font-size: 0.875rem;
+}
+
+.admin-shell .report-summary-grid > div {
+  padding: 14px 16px;
+}
+
+.admin-shell .report-summary-grid span {
+  font-size: 0.75rem;
+}
+
+.admin-shell .report-summary-grid strong {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accountability Reports */
+.admin-shell .accountability-filters,
+.admin-shell .accountability-section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .accountability-filters {
+  padding: 18px 20px;
+  gap: 12px;
+}
+
+.admin-shell .accountability-tabs {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.admin-shell .accountability-tabs button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.admin-shell .accountability-tabs button.is-selected {
+  border-color: var(--green-border);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.admin-shell .accountability-summary-grid article {
+  padding: 16px 18px;
+  min-height: 92px;
+}
+
+.admin-shell .accountability-summary-grid article span {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-shell .accountability-summary-grid article strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .accountability-section {
+  padding: 20px 24px;
+}
+
+.admin-shell .accountability-section-header h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.admin-shell .accountability-section-header p {
+  font-size: 0.8125rem;
+}
+
+.admin-shell .accountability-department-row strong {
+  font-size: 0.875rem;
+}
+
+.admin-shell .accountability-department-row small {
+  font-size: 0.75rem;
+}
+
+/* System Settings placeholder */
+.admin-shell .admin-placeholder {
+  padding: 24px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+@media (max-width: 1020px) {
+  .admin-shell .admin-dashboard-bottom {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 850px) {
+  .admin-shell .mobile-menu {
+    display: inline-grid;
+  }
+
+  .admin-shell .app-sidebar {
+    width: 264px;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .admin-shell .dashboard-main {
+    margin-left: 0;
+  }
+
+  .admin-shell .topbar {
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 16px;
+  }
+
+  .admin-shell .breadcrumb {
+    margin-right: auto;
+  }
+
+  .admin-shell .page-content,
+  .admin-shell .admin-orders-page > .content-page {
+    padding: 20px 16px 36px;
+  }
+
+  .admin-shell .report-preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .admin-shell .topbar {
+    min-height: 58px;
+    padding: 0 12px;
+  }
+
+  .admin-shell .breadcrumb {
+    font-size: 0.75rem;
+  }
+
+  .admin-shell .page-content,
+  .admin-shell .admin-orders-page > .content-page {
+    padding: 16px 12px 32px;
+  }
+
+  .admin-shell .customer-filter-bar,
+  .admin-shell .customer-detail-tabs,
+  .admin-shell .report-mode-switch,
+  .admin-shell .accountability-tabs {
+    width: 100%;
+  }
+
+  .admin-shell .report-preset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-shell .report-builder,
+  .admin-shell .report-output,
+  .admin-shell .customer-info-panel,
+  .admin-shell .customer-orders-panel,
+  .admin-shell .accountability-section {
+    padding: 16px;
+  }
+
+  .admin-shell .notification-page-item {
+    grid-template-columns: 10px minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 14px 16px;
+  }
+
+  .admin-shell .notification-page-actions {
+    grid-column: 2;
+  }
+}
+
+@media print {
+  .admin-shell {
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .admin-shell .app-sidebar,
+  .admin-shell .topbar {
+    display: none !important;
+  }
+}
