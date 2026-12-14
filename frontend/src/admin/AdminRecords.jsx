@@ -149,7 +149,7 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
   return <div className="content-page customer-detail-page admin-customer-detail">
     <header className="page-header">
       <div><p className="eyebrow">CUSTOMER RECORD</p><h1>{customer.name || 'Unnamed customer'}</h1><p className="muted">Customer information and job-order history.</p></div>
-      <button className="button customer-back-button" type="button" onClick={onBack}>← Back to customers</button>
+      <button className="button customer-back-button" type="button" onClick={onBack}>← Back to customers</button>
     </header>
     <div className="customer-detail-tabs" role="tablist" aria-label={`${customer.name || 'Customer'} details`}>
       {tabs.map((tab) => <button key={tab.key} id={`${idPrefix}-${tab.key}-tab`} className={activeTab === tab.key ? 'is-active' : ''} type="button" role="tab" aria-selected={activeTab === tab.key} aria-controls={`${idPrefix}-${tab.key === 'info' ? 'info' : 'orders'}-panel`} onClick={() => { setActiveTab(tab.key); if (tab.key === 'archive') setArchiveFilter('all') }}>{tab.label}{tab.count !== undefined && <b>{tab.count}</b>}</button>)}
@@ -223,7 +223,7 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
 
       <section className="admin-dashboard-bottom">
         <section className="admin-panel admin-dashboard-orders">
-          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all ←’</button></div>
+          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all →</button></div>
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Job order</th><th>Customer</th><th>Due date</th><th>Status</th></tr></thead>
             <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || '—'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || '—'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
