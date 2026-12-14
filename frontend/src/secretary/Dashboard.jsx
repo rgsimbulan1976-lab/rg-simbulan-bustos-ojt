@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import DashboardAnalytics, { StatusBadge as AnalyticsStatusBadge } from '../shared/DashboardAnalytics'
 import DateRangePicker from '../shared/DateRangePicker'
 import OrderActionMenu from '../shared/OrderActionMenu'
-import logo from '../viber_image_2026-12-01_13-03-53-342.png'
+import logo from '../viber_image_2026-12-01_13-03-53-342.webp'
 import {
   ORDER_STATUSES,
   compareOrders,
@@ -273,11 +273,11 @@ const getOrderFormValues = (order, workspace) => {
   const linkedCustomer = workspace.customers.find((customer) => customer.id === order.customerId)
   const lineItems = Array.isArray(order.lineItems)
     ? order.lineItems.map((item) => ({
-        quantity: item?.quantity ?? 1,
-        unit: item?.unit || '',
-        item: String(item?.item ?? item?.service ?? ''),
-        unitPrice: Number(item?.unitPrice ?? item?.price ?? order.price ?? 0),
-      }))
+      quantity: item?.quantity ?? 1,
+      unit: item?.unit || '',
+      item: String(item?.item ?? item?.service ?? ''),
+      unitPrice: Number(item?.unitPrice ?? item?.price ?? order.price ?? 0),
+    }))
     : []
   const hasSavedItems = lineItems.some((item) => item.item.trim())
 
@@ -426,7 +426,7 @@ function DepartmentProgressView({ form, orderId, role }) {
     let active = true
     let loadedOnce = false
     let requestId = 0
-    let unsubscribe = () => {}
+    let unsubscribe = () => { }
 
     const refreshProgress = async () => {
       const currentRequestId = ++requestId
@@ -547,14 +547,14 @@ function DepartmentProgressView({ form, orderId, role }) {
             const previousStaffName = entry.previous_staff_name
               || (previousStep?.status === 'Completed' ? previousStep.handledStaffName : '')
             return <tr key={entry.id}>
-            <td>{entry.order_number || orderId}</td>
-            <td>{entry.department_name}</td>
-            <td>{previousStaffName || '—'}</td>
-            <td>{entry.new_staff_name || 'Unassigned'}</td>
-            <td>{currentStep?.status || entry.current_status || '—'}</td>
-            <td>{entry.reason}</td>
-            <td>{new Date(entry.changed_at).toLocaleString()}</td>
-          </tr>
+              <td>{entry.order_number || orderId}</td>
+              <td>{entry.department_name}</td>
+              <td>{previousStaffName || '—'}</td>
+              <td>{entry.new_staff_name || 'Unassigned'}</td>
+              <td>{currentStep?.status || entry.current_status || '—'}</td>
+              <td>{entry.reason}</td>
+              <td>{new Date(entry.changed_at).toLocaleString()}</td>
+            </tr>
           })}</tbody>
         </table></div>
         : !historyError && !loading && <p className="muted">No assignment history has been recorded for this Job Order yet. Legacy assignments cannot be reconstructed if they were not logged.</p>}
@@ -749,7 +749,7 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
         <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">COLLECTIONS</p><h2>Revenue trend</h2></div><span className="chart-total">Deposits</span></div><RevenueChart orders={orders} /></section>
         <section className="surface-card attention-card"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attention.length}</span></div>
           <div className="attention-list">{sortedAttention.map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${isOverdue(order) ? 'mark-red' : order.dueDate === today ? 'mark-amber' : !order.assignedTo ? 'mark-blue' : 'mark-gray'}`}>{isOverdue(order) ? '!' : order.dueDate === today ? '◷' : !order.assignedTo ? '↗' : '₱'}</span><span className="attention-copy"><strong>{isOverdue(order) ? 'Overdue order' : order.dueDate === today ? 'Due today' : !order.assignedTo ? 'Unassigned order' : 'Payment due'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{formatMoney(Math.max(0, order.total - order.deposit))}</b></span></button>)}
-          {!sortedAttention.length && <EmptyState title="All caught up" message="Nothing needs attention right now." />}
+            {!sortedAttention.length && <EmptyState title="All caught up" message="Nothing needs attention right now." />}
           </div>
         </section>
         <section className="surface-card recent-card"><div className="section-heading"><div><p className="eyebrow">LATEST ACTIVITY</p><h2>Recent orders</h2></div><button className="button button-quiet" onClick={() => onFilter('all')}>All orders →</button></div>
@@ -806,7 +806,7 @@ function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveSta
         </div>
       </section>
     </section>
-    <section className="primary-workspace-grid"><section className="dashboard-section pipeline-workspace"><div className="section-heading"><div><p className="eyebrow">WORKFLOW</p><h2>Order pipeline</h2><p className="muted pipeline-scroll-hint">Scroll horizontally to see all stages.</p></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="kanban">{PIPELINE.map((status) => { const cards = orders.filter((order) => order.status === status && !order.isDraft); return <div className="kanban-column" key={status} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('text/order-id'); if (id) onMoveStatus(id, status) }}><div className="kanban-heading"><span><i className={`stage-dot stage-${status.toLowerCase().replaceAll(' ', '-')}`} />{status}</span><b>{cards.length}</b></div><div className="kanban-cards">{cards.slice(0, 4).map((order) => { const person = staffById[order.assignedTo]; return <article className="kanban-card" key={order.id} draggable onDragStart={(event) => event.dataTransfer.setData('text/order-id', order.id)} onClick={() => onOpenOrder(order)}><div className="kanban-card-top"><b>{order.number}</b><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></div><strong>{order.service}</strong><span className="kanban-customer">{order.customerName}</span><div className="kanban-card-foot"><span className={isOverdue(order) ? 'text-danger' : ''}>Due {formatDate(order.dueDate)}</span>{person ? <Avatar name={person.name} color={person.color} /> : <span className="unassigned">Unassigned</span>}</div></article> })}{!cards.length && <span className="column-empty">No orders here</span>}{cards.length > 4 && <button className="more-orders" onClick={() => onFilter(status)}>+ {cards.length - 4} more</button>}</div></div> })}</div></section><aside className="surface-card attention-card attention-workspace"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attentionOrders.length}</span></div><div className="attention-tabs" role="tablist" aria-label="Attention filters"><button className={attentionView === 'overdue' ? 'is-active' : ''} onClick={() => setAttentionView('overdue')} role="tab" aria-selected={attentionView === 'overdue'}>Overdue <b>{overdueOrders.length}</b></button><button className={attentionView === 'soon' ? 'is-active' : ''} onClick={() => setAttentionView('soon')} role="tab" aria-selected={attentionView === 'soon'}>Due soon <b>{dueSoonOrders.length}</b></button></div><div className="attention-list">{attentionOrders.slice(0, 6).map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${attentionView === 'overdue' ? 'mark-red' : 'mark-amber'}`}>{attentionView === 'overdue' ? '!' : '◷'}</span><span className="attention-copy"><strong>{attentionView === 'overdue' ? 'Overdue order' : 'Due soon'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{order.service}</b></span></button>)}{!attentionOrders.length && <EmptyState title={attentionView === 'overdue' ? 'No overdue orders' : 'No upcoming deadlines'} message="You are all caught up." />}</div></aside></section>
+    <section className="primary-workspace-grid"><section className="dashboard-section pipeline-workspace"><div className="section-heading"><div><p className="eyebrow">WORKFLOW</p><h2>Order pipeline</h2><p className="muted pipeline-scroll-hint">Scroll horizontally to see all stages.</p></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="kanban">{PIPELINE.map((status) => { const cards = orders.filter((order) => order.status === status && !order.isDraft); return <div className="kanban-column" key={status} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('text/order-id'); if (id) onMoveStatus(id, status) }}><div className="kanban-heading"><span><i className={`stage-dot stage-${status.toLowerCase().replaceAll(' ', '-')}`} />{status}</span><b>{cards.length}</b></div><div className="kanban-cards">{cards.slice(0, 4).map((order) => { const person = staffById[order.assignedTo]; return <article className="kanban-card" key={order.id} draggable onDragStart={(event) => event.dataTransfer.setData('text/order-id', order.id)} onClick={() => onOpenOrder(order)}><div className="kanban-card-top"><b>{order.number}</b><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></div><strong>{order.service}</strong><span className="kanban-customer">{order.customerName}</span><div className="kanban-card-foot"><span className={isOverdue(order) ? 'text-danger' : ''}>Due {formatDate(order.dueDate)}</span>{person ? <Avatar name={person.name} color={person.color} /> : <span className="unassigned">Unassigned</span>}</div></article> })}{!cards.length && <span className="column-empty">No orders here</span>}{cards.length > 4 && <button className="more-orders" onClick={() => onFilter(status)}>+ {cards.length - 4} more</button>}</div></div> })}</div></section><aside className="surface-card attention-card attention-workspace"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attentionOrders.length}</span></div><div className="attention-tabs" role="tablist" aria-label="Attention filters"><button className={attentionView === 'overdue' ? 'is-active' : ''} onClick={() => setAttentionView('overdue')} role="tab" aria-selected={attentionView === 'overdue'}>Overdue <b>{overdueOrders.length}</b></button><button className={attentionView === 'soon' ? 'is-active' : ''} onClick={() => setAttentionView('soon')} role="tab" aria-selected={attentionView === 'soon'}>Due soon <b>{dueSoonOrders.length}</b></button></div><div className="attention-list">{attentionOrders.slice(0, 6).map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${attentionView === 'overdue' ? 'mark-red' : 'mark-amber'}`} aria-hidden="true">{attentionView === 'overdue' ? <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg> : <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}</span><span className="attention-copy"><strong>{attentionView === 'overdue' ? 'Overdue order' : 'Due soon'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{order.service}</b></span></button>)}{!attentionOrders.length && <EmptyState title={attentionView === 'overdue' ? 'No overdue orders' : 'No upcoming deadlines'} message="You are all caught up." />}</div></aside></section>
     <DashboardAnalytics orders={orders} onStatus={onFilter} loading={loading} error={error} />
     <section className="surface-card recent-audit-card"><div className="section-heading"><div><p className="eyebrow">RECORDS</p><h2>Recent orders & activity</h2></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="recent-audit-grid"><div className="recent-orders-pane"><h3>Recent orders</h3><div className="table-scroll"><table className="data-table"><thead><tr><th>Order</th><th>Customer</th><th>Due date</th><th>Assigned</th><th>Status</th></tr></thead><tbody>{recentOrders.slice(0, 5).map((order) => <tr key={order.id}><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button><small>{formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</small></td><td>{customerById[order.customerId]?.name || order.customerName}</td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td><td>{staffById[order.assignedTo]?.name || <span className="muted">Unassigned</span>}</td><td><StatusBadge order={order} /></td></tr>)}</tbody></table></div></div><div className="audit-pane"><h3>Recent activity</h3><div className="activity-feed">{activity.slice(0, 4).map((event) => <div className="activity-item" key={event.id}><span className="activity-marker" /><p>{event.message}<small>{formatDate(event.date, { month: 'short', day: 'numeric', year: 'numeric' })}</small></p></div>)}</div></div></div></section>
   </div>
@@ -955,7 +955,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
     const orderIds = JSON.parse(orderIdsKey)
     let active = true
     let requestId = 0
-    let unsubscribe = () => {}
+    let unsubscribe = () => { }
     const refreshWorkflow = async () => {
       const currentRequestId = ++requestId
       try {
@@ -972,7 +972,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
     subscribeToSecretaryOrderProgress(() => { void refreshWorkflow() }).then((stop) => {
       if (active) unsubscribe = stop
       else stop()
-    }).catch(() => {})
+    }).catch(() => { })
     const refreshOnPageReturn = () => {
       if (document.visibilityState === 'visible') void refreshWorkflow()
     }
@@ -1277,7 +1277,7 @@ function CustomerDetailPage({ customer, orders, status, workspace, onBack }) {
       </div>
       {activeTab === 'active' && <div className="customer-active-subtotal"><span>Subtotal (all active orders)</span><strong>{formatMoney(activeSubtotal)}</strong></div>}
     </section>
-  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role="secretary" readOnly onClose={() => setViewOrder(null)} onSave={() => {}} onAddCustomer={() => {}} />}</>
+  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role="secretary" readOnly onClose={() => setViewOrder(null)} onSave={() => { }} onAddCustomer={() => { }} />}</>
 }
 
 function CustomerOrderViewModal({ order, customer, onClose }) {
@@ -1337,7 +1337,7 @@ export function StaffPage({ workspace, role = 'secretary' }) {
 
   useEffect(() => {
     let active = true
-    let unsubscribe = () => {}
+    let unsubscribe = () => { }
     let refreshTimer = 0
 
     const loadDirectory = async () => {
@@ -1437,7 +1437,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, role, onBack }
   useEffect(() => {
     const orderIds = JSON.parse(orderIdsKey)
     let active = true
-    let unsubscribe = () => {}
+    let unsubscribe = () => { }
 
     const refreshWorkflow = async () => {
       try {
@@ -1568,7 +1568,7 @@ function StaffDetailPage({ staff, departments, orders, workspace, role, onBack }
         })}</div> : searchTerm ? <EmptyState title="No processes match your search" message="Try a different job order, customer, or service." /> : <EmptyState title={`No ${processFilter.toLowerCase()} ${department.toLowerCase()} processes`} message={processFilter === 'Active' ? 'Active department steps assigned to or handled by this staff member will appear here.' : 'Completed department steps handled by this staff member will appear here.'} />}
       </section>
     })}
-  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role={role} readOnly onClose={() => setViewOrder(null)} onSave={() => {}} onAddCustomer={() => {}} />}</>
+  </div>{viewOrder && <OrderModal order={viewOrder} workspace={workspace} role={role} readOnly onClose={() => setViewOrder(null)} onSave={() => { }} onAddCustomer={() => { }} />}</>
 }
 
 function NotificationsPage({ items, readKeys, onOpenOrder, onMarkRead, onMarkAllRead }) {
@@ -2013,69 +2013,69 @@ export function OrderModal({ order, workspace, onClose, onSave, onAddCustomer, r
         <form className={`order-form ${modalStep === 2 ? 'material-step' : ''}`} onSubmit={(event) => submit(event, false)}>
           {order?.id && <div className="form-section department-progress-section"><DepartmentProgressView form={form} orderId={order.id} onViewImages={viewProofImages} role={role} /></div>}
           <fieldset className="order-form-fields" disabled={readOnly}>
-          <div className="form-section"><h3>Customer & job</h3>
-            <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', normalizePhoneInput(event.target.value))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
-            <div className="job-order-items-heading"><div><h4>Job order items</h4><p>Set the quantity and unit price for each item.</p></div><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button></div>
-            <div className="job-item-table-wrap"><table className="job-item-table job-order-items-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Price</th><th scope="col">Remove</th></tr></thead><tbody>{lineItems.map((item, index) => {
-              const rowErrors = errors.lineItems?.[index] || {}
-              const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
-              return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" step="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="1" step="1" value={item.unitPrice ?? ''} aria-invalid={Boolean(rowErrors.unitPrice)} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} />{rowErrors.unitPrice && <small className="field-error">{rowErrors.unitPrice}</small>}</td><td className="job-item-amount">{formatMoney(amount)}</td><td className="job-item-actions"><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
-            })}</tbody></table></div>
-            <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
-          </div>
-          <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label>{isEditing && <label className="field"><span className="field-label">Order status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
-          <section className="form-section material-pov-section">
-            <div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Review pricing and payment, then record material and document details.</p></div><span className="count-chip">{form.number || 'New order'}</span></div>
-            <div className="material-pov-grid">
-              <div className="material-linked-items">
-                <span className="field-label">Job order items <small>From Job Order</small></span>
-                <div className="job-item-table-wrap">
-                  <table className="job-item-table material-item-table">
-                    <thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead>
-                    <tbody>{lineItems.map((item, index) => {
-                      const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
-                      return <tr key={index}>
-                        <td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td>
-                        <td>{formatMoney(Number(item.unitPrice) || 0)}</td>
-                        <td className="material-item-amount">{formatMoney(amount)}</td>
-                      </tr>
-                    })}</tbody>
-                  </table>
-                </div>
-              </div>
-              {isEditing && <>
-              <div className="material-pricing-section field-full">
-                <h4>Price & payment</h4>
-                <div className="material-pricing-content">
-                  <section className="material-pricing-block" aria-labelledby="price-breakdown-title">
-                    <h5 id="price-breakdown-title">Price breakdown</h5>
-                    <div className="form-grid">
-                      <label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label>
-                      <label className="field">Discount (%)<select value={form.discountPercent ?? 0} onChange={(event) => setField('discountPercent', event.target.value)}>{form.discountPercent === '' && <option value="">Keep current discount</option>}{DISCOUNT_PERCENTAGES.map((percent) => <option key={percent} value={percent}>{percent === 0 ? 'No discount' : `${percent}%`}</option>)}</select>{form.discountPercent === '' && <small>Current amount: {formatMoney(form.discount)}. Choose a percentage to change it.</small>}{errors.price && <small className="field-error">{errors.price}</small>}</label>
-                      <label className="field">Discount amount<input value={formatMoney(discountAmount)} readOnly /></label>
-                      <label className="field">VAT amount<input value={vatAmount == null ? '—' : formatMoney(vatAmount)} readOnly /></label>
-                    </div>
-                  </section>
-                  <section className="material-pricing-block" aria-labelledby="payment-details-title">
-                    <h5 id="payment-details-title">Payment details</h5>
-                    <div className="form-grid">
-                      <label className="field">Amount paid<input type="number" min="0" step="1" placeholder="Enter whole pesos" value={form.deposit} aria-invalid={Boolean(errors.deposit)} onChange={(event) => setField('deposit', normalizeWholePesoInput(event.target.value))} />{errors.deposit && <small className="field-error">{errors.deposit}</small>}</label>
-                      <label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label>
-                      <div className="field payment-status-field"><span className="field-label">Payment status · automatic</span><span className={`payment-pill payment-${getPaymentStatus(total, form.deposit).toLowerCase()}`}>{getPaymentStatus(total, form.deposit)}</span><small>Based on amount paid versus gross total.</small></div>
-                    </div>
-                  </section>
-                </div>
-                <div className="material-step-summary"><div className="material-summary-heading"><strong>Payment summary</strong><small>Updates automatically as payment details change.</small></div><div className="total-summary"><span>Gross total <strong>{formatMoney(total)}</strong></span><span>Amount paid <strong>{formatMoney(Number(form.deposit) || 0)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
-              </div>
-              <label className="field field-full order-item-description"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label>
-              </>}
-              <label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label>
+            <div className="form-section"><h3>Customer & job</h3>
+              <div className="form-grid customer-contact-fields"><label className="field"><span className="field-label">Job Order no. <span className="required">*</span></span><input type="text" value={form.number} onChange={(event) => setField('number', event.target.value)} placeholder="Enter job order number" />{errors.number && <small className="field-error">{errors.number}</small>}</label><label className="field"><span className="field-label">Customer name <span className="required">*</span></span><input placeholder="Enter customer name" value={form.customerName} onChange={(event) => setField('customerName', event.target.value)} />{errors.customerName && <small className="field-error">{errors.customerName}</small>}</label><label className="field"><span className="field-label">Phone</span><input type="tel" inputMode="numeric" maxLength="11" autoComplete="tel-national" placeholder="09XXXXXXXXX" value={form.customerPhone} aria-invalid={Boolean(errors.customerPhone)} onChange={(event) => setContactField('customerPhone', normalizePhoneInput(event.target.value))} />{errors.customerPhone && <small className="field-error">{errors.customerPhone}</small>}</label><label className="field"><span className="field-label">Email (Gmail only)</span><input type="email" maxLength="254" autoComplete="email" placeholder="name@gmail.com" value={form.customerEmail} aria-invalid={Boolean(errors.customerEmail)} onChange={(event) => setContactField('customerEmail', event.target.value)} />{errors.customerEmail && <small className="field-error">{errors.customerEmail}</small>}</label><label className="field"><span className="field-label">Address</span><input placeholder="Enter address" value={form.customerAddress} onChange={(event) => setField('customerAddress', event.target.value)} /></label></div>
+              <div className="job-order-items-heading"><div><h4>Job order items</h4><p>Set the quantity and unit price for each item.</p></div><button className="button button-small job-item-add" type="button" onClick={addLineItem}>+ Add row</button></div>
+              <div className="job-item-table-wrap"><table className="job-item-table job-order-items-table"><thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Price</th><th scope="col">Remove</th></tr></thead><tbody>{lineItems.map((item, index) => {
+                const rowErrors = errors.lineItems?.[index] || {}
+                const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
+                return <tr key={index}><td><input aria-label={`Quantity, row ${index + 1}`} type="number" min="1" step="1" value={item.quantity} aria-invalid={Boolean(rowErrors.quantity)} onChange={(event) => setLineItem(index, 'quantity', event.target.value)} />{rowErrors.quantity && <small className="field-error">{rowErrors.quantity}</small>}</td><td><select aria-label={`Unit, row ${index + 1}`} value={item.unit || ''} aria-invalid={Boolean(rowErrors.unit)} onChange={(event) => setLineItem(index, 'unit', event.target.value)}><option value="">Choose unit</option>{UNIT_OPTIONS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select>{rowErrors.unit && <small className="field-error">{rowErrors.unit}</small>}</td><td><div className="job-item-value"><input aria-label={`Item, row ${index + 1}`} value={item.item} aria-invalid={Boolean(rowErrors.item)} onChange={(event) => setLineItem(index, 'item', event.target.value)} placeholder="e.g. Reception counter" /></div>{rowErrors.item && <small className="field-error">{rowErrors.item}</small>}</td><td><input aria-label={`Unit price, row ${index + 1}`} type="number" min="1" step="1" value={item.unitPrice ?? ''} aria-invalid={Boolean(rowErrors.unitPrice)} onChange={(event) => setLineItem(index, 'unitPrice', event.target.value)} />{rowErrors.unitPrice && <small className="field-error">{rowErrors.unitPrice}</small>}</td><td className="job-item-amount">{formatMoney(amount)}</td><td className="job-item-actions"><button className="job-item-remove" type="button" aria-label={`Remove item row ${index + 1}`} disabled={lineItems.length === 1} onClick={() => removeLineItem(index)}>×</button></td></tr>
+              })}</tbody></table></div>
+              <div className="form-grid"><label className="field field-full"><span className="field-label">Description / notes</span><textarea rows="3" value={form.description} onChange={(event) => setField('description', event.target.value)} placeholder="Specifications, measurements, finish, and other instructions" /></label></div>
             </div>
-            <div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div>
-            <div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div>
-          </section>
-          <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
-          </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article>})}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
+            <div className="form-section"><h3>Schedule & assignment</h3><div className="form-grid"><label className="field"><span className="field-label">Priority</span><select value={form.priority} onChange={(event) => setField('priority', event.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label><label className="field"><span className="field-label">Due date <span className="required">*</span></span><input type="date" value={form.dueDate} onChange={(event) => setField('dueDate', event.target.value)} />{errors.dueDate && <small className="field-error">{errors.dueDate}</small>}</label>{isEditing && <label className="field"><span className="field-label">Order status</span><select value={form.status} onChange={(event) => setField('status', event.target.value)}>{ORDER_STATUSES.map((status) => <option key={status}>{status}</option>)}</select></label>}<div className="field field-full assignment-field"><span className="field-label">Assign staff</span><div className="department-checkboxes" role="group" aria-label="Assign departments">{ASSIGNMENT_DEPARTMENTS.map((department) => <label className="department-checkbox" key={department}><input type="checkbox" value={department} checked={(form.assignedDepartments || []).includes(department)} onChange={(event) => setField('assignedDepartments', event.target.checked ? [...new Set([...(form.assignedDepartments || []), department])] : (form.assignedDepartments || []).filter((item) => item !== department))} /><span>{department}</span></label>)}</div></div>{isEditing && form.status === 'Cancelled' && <label className="field field-full"><span className="field-label">Cancellation reason <span className="required">*</span></span><textarea rows="3" value={form.cancelReason || ''} onChange={(event) => setField('cancelReason', event.target.value)} placeholder="Explain why this job order was cancelled" />{errors.cancelReason && <small className="field-error">{errors.cancelReason}</small>}</label>}</div></div>
+            <section className="form-section material-pov-section">
+              <div className="material-pov-heading"><div><p className="eyebrow">STEP 2 OF 2</p><h3>Material POV</h3><p>Review pricing and payment, then record material and document details.</p></div><span className="count-chip">{form.number || 'New order'}</span></div>
+              <div className="material-pov-grid">
+                <div className="material-linked-items">
+                  <span className="field-label">Job order items <small>From Job Order</small></span>
+                  <div className="job-item-table-wrap">
+                    <table className="job-item-table material-item-table">
+                      <thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th><th scope="col">Unit Price</th><th scope="col">Total Amount</th></tr></thead>
+                      <tbody>{lineItems.map((item, index) => {
+                        const amount = Math.max(0, Number(item.quantity) || 0) * Math.max(0, Number(item.unitPrice) || 0)
+                        return <tr key={index}>
+                          <td>{item.quantity}</td><td>{item.unit || '—'}</td><td>{item.item || '—'}</td>
+                          <td>{formatMoney(Number(item.unitPrice) || 0)}</td>
+                          <td className="material-item-amount">{formatMoney(amount)}</td>
+                        </tr>
+                      })}</tbody>
+                    </table>
+                  </div>
+                </div>
+                {isEditing && <>
+                  <div className="material-pricing-section field-full">
+                    <h4>Price & payment</h4>
+                    <div className="material-pricing-content">
+                      <section className="material-pricing-block" aria-labelledby="price-breakdown-title">
+                        <h5 id="price-breakdown-title">Price breakdown</h5>
+                        <div className="form-grid">
+                          <label className="field">Items subtotal<input value={formatMoney(lineItemTotal)} readOnly /></label>
+                          <label className="field">Discount (%)<select value={form.discountPercent ?? 0} onChange={(event) => setField('discountPercent', event.target.value)}>{form.discountPercent === '' && <option value="">Keep current discount</option>}{DISCOUNT_PERCENTAGES.map((percent) => <option key={percent} value={percent}>{percent === 0 ? 'No discount' : `${percent}%`}</option>)}</select>{form.discountPercent === '' && <small>Current amount: {formatMoney(form.discount)}. Choose a percentage to change it.</small>}{errors.price && <small className="field-error">{errors.price}</small>}</label>
+                          <label className="field">Discount amount<input value={formatMoney(discountAmount)} readOnly /></label>
+                          <label className="field">VAT amount<input value={vatAmount == null ? '—' : formatMoney(vatAmount)} readOnly /></label>
+                        </div>
+                      </section>
+                      <section className="material-pricing-block" aria-labelledby="payment-details-title">
+                        <h5 id="payment-details-title">Payment details</h5>
+                        <div className="form-grid">
+                          <label className="field">Amount paid<input type="number" min="0" step="1" placeholder="Enter whole pesos" value={form.deposit} aria-invalid={Boolean(errors.deposit)} onChange={(event) => setField('deposit', normalizeWholePesoInput(event.target.value))} />{errors.deposit && <small className="field-error">{errors.deposit}</small>}</label>
+                          <label className="field">Payment method<select value={form.paymentMethod} onChange={(event) => setField('paymentMethod', event.target.value)}><option value="">Choose method</option>{PAYMENT_METHODS.map((method) => <option key={method}>{method}</option>)}</select></label>
+                          <div className="field payment-status-field"><span className="field-label">Payment status · automatic</span><span className={`payment-pill payment-${getPaymentStatus(total, form.deposit).toLowerCase()}`}>{getPaymentStatus(total, form.deposit)}</span><small>Based on amount paid versus gross total.</small></div>
+                        </div>
+                      </section>
+                    </div>
+                    <div className="material-step-summary"><div className="material-summary-heading"><strong>Payment summary</strong><small>Updates automatically as payment details change.</small></div><div className="total-summary"><span>Gross total <strong>{formatMoney(total)}</strong></span><span>Amount paid <strong>{formatMoney(Number(form.deposit) || 0)}</strong></span><span>Balance due <strong>{formatMoney(balance)}</strong></span></div></div>
+                  </div>
+                  <label className="field field-full order-item-description"><span className="field-label">Item description</span><textarea rows="5" value={materialPov.description || ''} onChange={(event) => setMaterialPov('description', event.target.value)} placeholder="Material, dimensions, specifications, finish, and special instructions" /></label>
+                </>}
+                <label className="field field-full"><span className="field-label">Attachment link</span><input value={materialPov.attachmentLink || ''} onChange={(event) => setMaterialPov('attachmentLink', event.target.value)} placeholder="Paste an attachment or drawing link" /></label>
+              </div>
+              <div className="material-documents" role="group" aria-label="Supporting documents">{['BOM', 'Drawing', 'Cutting list', 'Work program'].map((document) => <label key={document}><input type="checkbox" checked={(materialPov.documents || []).includes(document)} onChange={(event) => setMaterialPov('documents', event.target.checked ? [...new Set([...(materialPov.documents || []), document])] : (materialPov.documents || []).filter((item) => item !== document))} /><span>{document}</span></label>)}</div>
+              <div className="material-signoffs">{['Prepared by', 'Approved by', 'Checked by', 'Received by'].map((role) => <label className="field" key={role}><span className="field-label">{role}</span><input value={(materialPov.signoffs || {})[role] || ''} onChange={(event) => setMaterialPov('signoffs', { ...(materialPov.signoffs || {}), [role]: event.target.value })} placeholder="Name" /></label>)}</div>
+            </section>
+            <div className="material-document-details">{(materialPov.documents || []).map((document) => <section className="material-document-card" key={document}><h4>{document}</h4><div className="material-document-fields"><label className="field"><span className="field-label">Comment</span><textarea rows="3" value={(materialPov.documentDetails || {})[document]?.comment || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), comment: event.target.value } })} placeholder={`Add ${document.toLowerCase()} notes or comments`} /></label><label className="field"><span className="field-label">Attachment link</span><input value={(materialPov.documentDetails || {})[document]?.attachmentLink || ''} onChange={(event) => setMaterialPov('documentDetails', { ...(materialPov.documentDetails || {}), [document]: { ...((materialPov.documentDetails || {})[document] || {}), attachmentLink: event.target.value } })} placeholder="Paste the document or drawing link" /></label></div></section>)}{!(materialPov.documents || []).length && <p className="material-document-empty">Select a document above to add its comment and attachment link.</p>}</div>
+          </fieldset>{readOnly && modalStep === 1 && !order?.id && <div className="form-section department-progress-section"><section className="department-progress-view"><div><p className="eyebrow">DEPARTMENT ROUTE</p><h3>Production progress</h3></div><div className="department-progress-list">{(form.assignedDepartments || []).map((department, index) => { const completed = (form.completedDepartments || []).includes(department); const isCurrent = form.currentDepartment === department; const images = (form.departmentProofs || {})[department] || []; return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''}`} key={department}><span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span><div><strong>{department}</strong><small>{completed ? 'Completed' : isCurrent ? 'Current department' : 'Upcoming step'}</small></div>{completed && <button type="button" onClick={() => setProofDepartment(department)}>View images{images.length ? ` (${images.length})` : ''}</button>}</article> })}</div></section></div>}<footer className="modal-actions">{readOnly ? modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={() => setModalStep(2)}>View Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={onClose}>Close details</button></> : modalStep === 1 ? <><span className="modal-spacer" /><button className="button button-primary" type="button" onClick={continueToMaterialPov}>Continue to Material POV</button></> : <><button className="button button-quiet" type="button" onClick={() => setModalStep(1)}>Back to job order</button><span className="modal-spacer" /><button className="button button-quiet" type="button" onClick={printSlip}>Print job slip</button>{!isEditing && <button className="button button-quiet" type="button" onClick={(event) => submit(event, true)}>Save draft</button>}<button className="button button-primary" type="submit">{isEditing ? 'Save changes' : 'Create order'}</button></>}</footer>
         </form>
       </section>
       {closeConfirmationOpen && <div className="order-close-confirmation" role="alertdialog" aria-modal="true" aria-labelledby="close-order-title" aria-describedby="close-order-description"><div className="order-close-confirmation-card"><h3 id="close-order-title">Close this job order?</h3><p id="close-order-description">Any unsaved changes will be lost.</p><div className="order-close-confirmation-actions"><button className="button button-quiet" type="button" onClick={() => setCloseConfirmationOpen(false)}>No, keep editing</button><button className="button button-danger" type="button" onClick={onClose}>Yes, close</button></div></div></div>}
@@ -2332,7 +2332,7 @@ export default function Dashboard() {
   }, [])
   useEffect(() => {
     let active = true
-    let unsubscribe = () => {}
+    let unsubscribe = () => { }
     if (!cloudEnabled() || !authReady || !['admin', 'secretary'].includes(role)) return undefined
     let receivedRealtimeWorkspace = false
     const applyCloudWorkspace = (cloudWorkspace) => {
@@ -2526,7 +2526,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className={`dashboard-shell ${mobileNavOpen ? 'mobile-nav-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} data-theme={darkMode ? 'dark' : 'light'}>
+    <div className={`dashboard-shell secretary-shell ${mobileNavOpen ? 'mobile-nav-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`} data-theme={darkMode ? 'dark' : 'light'}>
       {mobileNavOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} />}
       <aside className="app-sidebar">
         <a className="brand-lockup" href="#dashboard" onClick={(event) => { event.preventDefault(); setPage('Dashboard') }}><img src={logo} alt="Simbulan Industries Philippines, Inc." /><strong>Secretary Management</strong></a>
@@ -2535,11 +2535,11 @@ export default function Dashboard() {
         <nav className="primary-nav" aria-label="Main navigation">
           {NAV_ITEMS.map(([label, icon]) => <button key={label} className={`nav-link ${page === label || (label === 'Create Order' && modalOrder !== undefined) ? 'nav-active' : ''}`} onClick={() => { setMobileNavOpen(false); if (label === 'Create Order') { newOrder(); return } setPage(label); setActiveFilter('all') }}><Icon>{icon}</Icon><span>{label}</span></button>)}
         </nav>
-        <div className="sidebar-bottom"><div className="help-card"><span>Need a hand?</span><small>Check your order workflow guide.</small><button onClick={() => setToast('Workflow guide will be available soon.')}>Open guide <b>→</b></button></div><button className="sidebar-user" onClick={() => setProfileOpen((value) => !value)}><Avatar name={displayName} /><span><strong>{displayName}</strong><small>{role === 'admin' ? 'Administrator' : 'Secretary'}</small></span><b>⌄</b></button></div>
+        <div className="sidebar-bottom"><div className="help-card"><span>Need a hand?</span><small>Check your order workflow guide.</small><button onClick={() => setToast('Workflow guide will be available soon.')}>Open guide <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button></div><button className="sidebar-user" onClick={() => setProfileOpen((value) => !value)}><Avatar name={displayName} /><span><strong>{displayName}</strong><small>{role === 'admin' ? 'Administrator' : 'Secretary'}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></div>
       </aside>
       <main className="dashboard-main">
         <header className="topbar">
-          <button className="mobile-menu" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((value) => !value)}>☰</button>
+          <button className="mobile-menu" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
           <div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{page}</strong></div>
           <div className="topbar-actions">
             <div className="popover-anchor"><button className="top-icon-button notification-button" aria-label={`${unreadNotificationItems.length} unread notifications`} onClick={() => setNotificationOpen((value) => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>{unreadNotificationItems.length > 0 && <i>{Math.min(unreadNotificationItems.length, 9)}</i>}</button>{notificationOpen && <div className="popover notification-popover"><strong>Notifications</strong><small>{unreadNotificationItems.length} unread order alerts</small>{visibleNotificationItems.slice(0, 5).map(({ order, alert, key }) => {
@@ -2554,24 +2554,24 @@ export default function Dashboard() {
         </header>
         <div className="page-content">
           <div key={page} className="page-transition">
-          {!cloudReady || pageSkeletonVisible
-            ? <SecretaryPageSkeleton page={page} />
-            : page === 'Dashboard'
-              ? <DashboardPage workspace={workspace} loading={!cloudReady} error={dashboardLoadError} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
-              : page === 'Job Orders'
-                ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onCancelOrder={cancelOrder} onUpdateOrders={updateMany} />
-                : <GenericPage
-                  page={page}
-                  workspace={workspace}
-                  onOpenOrder={(order) => setDrawerOrderId(order.id)}
-                  onEditOrder={newOrder}
-                  role={role}
-                  onSaveSettings={saveSettings}
-                  notificationItems={visibleNotificationItems}
-                  notificationReadKeys={readNotificationKeys}
-                  onMarkNotificationRead={markNotificationRead}
-                  onMarkAllNotificationsRead={markAllNotificationsRead}
-                />}
+            {!cloudReady || pageSkeletonVisible
+              ? <SecretaryPageSkeleton page={page} />
+              : page === 'Dashboard'
+                ? <DashboardPage workspace={workspace} loading={!cloudReady} error={dashboardLoadError} onFilter={openFilteredOrders} onOpenOrder={(order) => setDrawerOrderId(order.id)} onNewOrder={() => newOrder()} onMoveStatus={updateStatus} />
+                : page === 'Job Orders'
+                  ? <OrdersPage workspace={{ ...workspace, orders: visibleOrders }} onOpenOrder={(order) => setDrawerOrderId(order.id)} onEditOrder={newOrder} onCancelOrder={cancelOrder} onUpdateOrders={updateMany} />
+                  : <GenericPage
+                    page={page}
+                    workspace={workspace}
+                    onOpenOrder={(order) => setDrawerOrderId(order.id)}
+                    onEditOrder={newOrder}
+                    role={role}
+                    onSaveSettings={saveSettings}
+                    notificationItems={visibleNotificationItems}
+                    notificationReadKeys={readNotificationKeys}
+                    onMarkNotificationRead={markNotificationRead}
+                    onMarkAllNotificationsRead={markAllNotificationsRead}
+                  />}
           </div>
         </div>
       </main>

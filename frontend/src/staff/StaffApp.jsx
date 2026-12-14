@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import logo from '../viber_image_2026-12-01_13-03-53-342.png'
+import logo from '../viber_image_2026-12-01_13-03-53-342.webp'
 import { supabase } from '../lib/supabase'
 import {
   acceptStaffStep,
@@ -152,7 +152,7 @@ function StaffIcon({ name }) {
     due: <><path d="M12 3.5 21 20.5H3z" /><path d="M12 9v4M12 16h.01" /></>,
     search: <><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" /></>,
     activity: <><circle cx="12" cy="12" r="8" /><path d="M12 7v5h4" /></>,
-reports: <><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></>,
+    reports: <><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></>,
     redo: <><path d="M19 8V4l-3 3a7 7 0 1 0 2 8" /><path d="M19 4v4h-4" /></>,
   }
   return <svg viewBox="0 0 24 24" aria-hidden="true">{icons[name] || icons.dashboard}</svg>
@@ -404,10 +404,10 @@ function StaffApp() {
   const [scheduleStatusFilter, setScheduleStatusFilter] = useState('All')
   const [notificationFilter, setNotificationFilter] = useState('all')
   const [notificationError, setNotificationError] = useState('')
-const [reportFromDate, setReportFromDate] = useState('')
-const [reportToDate, setReportToDate] = useState('')
-const [reportDepartmentFilter, setReportDepartmentFilter] = useState('all')
-const [reportGenerated, setReportGenerated] = useState(false)
+  const [reportFromDate, setReportFromDate] = useState('')
+  const [reportToDate, setReportToDate] = useState('')
+  const [reportDepartmentFilter, setReportDepartmentFilter] = useState('all')
+  const [reportGenerated, setReportGenerated] = useState(false)
   const [selectedStepId, setSelectedStepId] = useState('')
   const [stepDetails, setStepDetails] = useState(null)
   const [detailsLoading, setDetailsLoading] = useState(false)
@@ -617,12 +617,12 @@ const [reportGenerated, setReportGenerated] = useState(false)
   const visibleQueue = useMemo(() => {
     const search = queueSearch.trim().toLowerCase()
     return departmentQueue.filter((step) => !search || [
-        step.order.number,
-        step.order.customerName,
-        step.order.service,
-        step.department?.name,
-        step.sequence,
-      ].some((value) => String(value ?? '').toLowerCase().includes(search)))
+      step.order.number,
+      step.order.customerName,
+      step.order.service,
+      step.department?.name,
+      step.sequence,
+    ].some((value) => String(value ?? '').toLowerCase().includes(search)))
   }, [departmentQueue, queueSearch])
 
   const workspaceOrderRows = useMemo(() => (
@@ -645,11 +645,11 @@ const [reportGenerated, setReportGenerated] = useState(false)
       .filter(({ order, step }) => (
         (departmentFilter === 'all' || step.department_id === departmentFilter)
         && (!search || [
-        order.number,
-        order.customerName,
-        order.service,
-        step.department?.name,
-        step.sequence,
+          order.number,
+          order.customerName,
+          order.service,
+          step.department?.name,
+          step.sequence,
         ].some((value) => String(value ?? '').toLowerCase().includes(search)))
       ))
       .map(({ order, step }) => ({ ...step, order }))
@@ -723,16 +723,16 @@ const [reportGenerated, setReportGenerated] = useState(false)
         && notification.created_at === activity.created_at
       )))
       .map((activity) => {
-      const action = activity.action.replaceAll('_', ' ')
-      return {
-        ...activity,
-        id: `activity-${activity.id}`,
-        message: `${action}${activity.details?.department ? ` · ${activity.details.department}` : ''}`,
-        is_read: true,
-        source: 'activity',
-        category: 'Job order',
-        detail: activity.details?.order_number || activity.order?.number || '',
-      }
+        const action = activity.action.replaceAll('_', ' ')
+        return {
+          ...activity,
+          id: `activity-${activity.id}`,
+          message: `${action}${activity.details?.department ? ` · ${activity.details.department}` : ''}`,
+          is_read: true,
+          source: 'activity',
+          category: 'Job order',
+          detail: activity.details?.order_number || activity.order?.number || '',
+        }
       })
     return [...notifications, ...activities].sort((left, right) => (
       new Date(right.created_at).getTime() - new Date(left.created_at).getTime()
@@ -1415,122 +1415,122 @@ const [reportGenerated, setReportGenerated] = useState(false)
                           </article>
                         </section>
                         <section className="surface-card orders-page-card staff-orders-page" aria-label="Assigned Job Orders">
-                        <div className="filter-toolbar">
-                          <label className="search-field">
-                            <span className="staff-search-icon"><StaffIcon name="search" /></span>
-                            <input aria-label="Search assigned Job Orders" type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order, customer or service" />
-                          </label>
-                          <div className="order-sort-menu" ref={orderFilterMenuRef}>
-                            <button
-                              className="order-sort-trigger"
-                              type="button"
-                              aria-expanded={isOrderFilterMenuOpen}
-                              aria-controls="staff-order-sort-panel"
-                              onClick={() => isOrderFilterMenuOpen ? setIsOrderFilterMenuOpen(false) : openOrderFilterMenu()}
-                            >
-                              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg>
-                              <span>Sort &amp; filter</span>
-                              <svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
-                            </button>
-                            {isOrderFilterMenuOpen && (
-                              <div className="order-sort-panel" id="staff-order-sort-panel">
-                                <label>Sort by
-                                  <select aria-label="Sort assigned Job Orders" value={draftOrderFilters.sortBy} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, sortBy: event.target.value }))}>
-                                    <option value="dueDate">Due date</option>
-                                    <option value="createdAt">Created</option>
-                                    <option value="number">Order number</option>
-                                    <option value="status">Status</option>
-                                  </select>
-                                </label>
-                                <label>Status
-                                  <select aria-label="Filter assigned Job Orders by status" value={draftOrderFilters.status} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, status: event.target.value }))}>
-                                    <option value="all">All statuses</option>
-                                    {['Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status}</option>)}
-                                    <option value="Overdue">Overdue</option>
-                                  </select>
-                                </label>
-                                <label>Department
-                                  <select aria-label="Filter assigned Job Orders by department" value={draftOrderFilters.department} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, department: event.target.value }))}>
-                                    <option value="all">All my departments</option>
-                                    {staffData.departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
-                                  </select>
-                                </label>
-                                <DateRangePicker
-                                  fromDate={draftOrderFilters.fromDate}
-                                  toDate={draftOrderFilters.toDate}
-                                  formatDate={formatDueDate}
-                                  onChange={(nextFromDate, nextToDate) => setDraftOrderFilters((current) => ({
-                                    ...current,
-                                    fromDate: nextFromDate,
-                                    toDate: nextToDate,
-                                  }))}
-                                />
-                                <div className="order-sort-actions">
-                                  <button className="button button-quiet" type="button" onClick={resetOrderFilters}>Reset</button>
-                                  <button className="button button-primary" type="button" onClick={applyOrderFilters}>Apply</button>
+                          <div className="filter-toolbar">
+                            <label className="search-field">
+                              <span className="staff-search-icon"><StaffIcon name="search" /></span>
+                              <input aria-label="Search assigned Job Orders" type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Search order, customer or service" />
+                            </label>
+                            <div className="order-sort-menu" ref={orderFilterMenuRef}>
+                              <button
+                                className="order-sort-trigger"
+                                type="button"
+                                aria-expanded={isOrderFilterMenuOpen}
+                                aria-controls="staff-order-sort-panel"
+                                onClick={() => isOrderFilterMenuOpen ? setIsOrderFilterMenuOpen(false) : openOrderFilterMenu()}
+                              >
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" /></svg>
+                                <span>Sort &amp; filter</span>
+                                <svg className="order-sort-chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+                              </button>
+                              {isOrderFilterMenuOpen && (
+                                <div className="order-sort-panel" id="staff-order-sort-panel">
+                                  <label>Sort by
+                                    <select aria-label="Sort assigned Job Orders" value={draftOrderFilters.sortBy} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, sortBy: event.target.value }))}>
+                                      <option value="dueDate">Due date</option>
+                                      <option value="createdAt">Created</option>
+                                      <option value="number">Order number</option>
+                                      <option value="status">Status</option>
+                                    </select>
+                                  </label>
+                                  <label>Status
+                                    <select aria-label="Filter assigned Job Orders by status" value={draftOrderFilters.status} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, status: event.target.value }))}>
+                                      <option value="all">All statuses</option>
+                                      {['Pending', 'In Progress', 'Needs Redo', 'Completed'].map((status) => <option value={status} key={status}>{status}</option>)}
+                                      <option value="Overdue">Overdue</option>
+                                    </select>
+                                  </label>
+                                  <label>Department
+                                    <select aria-label="Filter assigned Job Orders by department" value={draftOrderFilters.department} onChange={(event) => setDraftOrderFilters((current) => ({ ...current, department: event.target.value }))}>
+                                      <option value="all">All my departments</option>
+                                      {staffData.departments.map((department) => <option value={department.id} key={department.id}>{department.name}</option>)}
+                                    </select>
+                                  </label>
+                                  <DateRangePicker
+                                    fromDate={draftOrderFilters.fromDate}
+                                    toDate={draftOrderFilters.toDate}
+                                    formatDate={formatDueDate}
+                                    onChange={(nextFromDate, nextToDate) => setDraftOrderFilters((current) => ({
+                                      ...current,
+                                      fromDate: nextFromDate,
+                                      toDate: nextToDate,
+                                    }))}
+                                  />
+                                  <div className="order-sort-actions">
+                                    <button className="button button-quiet" type="button" onClick={resetOrderFilters}>Reset</button>
+                                    <button className="button button-primary" type="button" onClick={applyOrderFilters}>Apply</button>
+                                  </div>
                                 </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div className="bulk-toolbar">
-                          <span>{filteredOrderRows.length} assigned department steps</span>
-                        </div>
-                        <div className="table-scroll staff-order-table-scroll">
-                          <table className="data-table orders-table staff-orders-table">
-                            <thead>
-                              <tr>
-                                <th scope="col">Order #</th>
-                                <th scope="col">Customer</th>
-                                <th scope="col">Service / Job</th>
-                                <th scope="col">Created</th>
-                                <th scope="col">Due date</th>
-                                <th scope="col">Current department</th>
-                                <th scope="col">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {visibleOrderRows.map(({ order, step }) => {
-                                const overdue = isStepOverdue({ ...step, order })
-                                return (
-                                  <tr className={overdue ? 'order-row-overdue' : ''} key={step.id}>
-                                    <td data-label="Order #"><button className="link-button staff-order-number" type="button" onClick={() => openStep(step.id)}>{order.number}</button></td>
-                                    <td data-label="Customer">{order.customerName || 'Not specified'}</td>
-                                    <td data-label="Service / Job">{order.service || order.items.map((item) => item.item).filter(Boolean).join(', ') || 'Job Order'}</td>
-                                    <td data-label="Created">{formatCreatedDate(order.createdOn)}</td>
-                                    <td
-                                      data-label="Due date"
-                                      className={step.status === 'Completed' ? 'staff-order-due-completed' : overdue ? 'text-danger' : ''}
-                                    >
-                                      {formatDueDate(order.dueDate)}
-                                    </td>
-                                    <td data-label="Current department">{step.department?.name || 'Department'}</td>
-                                    <td data-label="Status"><span className={getStepStatusClass(step.status)}>{step.status}</span></td>
-                                  </tr>
-                                )
-                              })}
-                              {!visibleOrderRows.length && (
-                                <tr>
-                                  <td colSpan="7">
-                                    <div className="empty-state">
-                                      <span className="empty-icon"><StaffIcon name="search" /></span>
-                                      <strong>{staffOrderRows.length ? 'No orders match these filters' : 'No accepted Job Orders yet'}</strong>
-                                      <p>{staffOrderRows.length ? 'Try clearing some filters.' : 'Accept a pending Job Order from My Queue to add it here.'}</p>
-                                    </div>
-                                  </td>
-                                </tr>
                               )}
-                            </tbody>
-                          </table>
-                        </div>
-                        <div className="pagination">
-                          <span>Showing {filteredOrderRows.length ? (visibleOrderPage - 1) * orderPageSize + 1 : 0}–{Math.min(visibleOrderPage * orderPageSize, filteredOrderRows.length)} of {filteredOrderRows.length}</span>
-                          <div>
-                            <button className="button button-small" type="button" disabled={visibleOrderPage <= 1} onClick={() => setOrderPage(visibleOrderPage - 1)}>Previous</button>
-                            <span>Page {visibleOrderPage} of {orderPages}</span>
-                            <button className="button button-small" type="button" disabled={visibleOrderPage >= orderPages} onClick={() => setOrderPage(visibleOrderPage + 1)}>Next</button>
+                            </div>
                           </div>
-                        </div>
+                          <div className="bulk-toolbar">
+                            <span>{filteredOrderRows.length} assigned department steps</span>
+                          </div>
+                          <div className="table-scroll staff-order-table-scroll">
+                            <table className="data-table orders-table staff-orders-table">
+                              <thead>
+                                <tr>
+                                  <th scope="col">Order #</th>
+                                  <th scope="col">Customer</th>
+                                  <th scope="col">Service / Job</th>
+                                  <th scope="col">Created</th>
+                                  <th scope="col">Due date</th>
+                                  <th scope="col">Current department</th>
+                                  <th scope="col">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {visibleOrderRows.map(({ order, step }) => {
+                                  const overdue = isStepOverdue({ ...step, order })
+                                  return (
+                                    <tr className={overdue ? 'order-row-overdue' : ''} key={step.id}>
+                                      <td data-label="Order #"><button className="link-button staff-order-number" type="button" onClick={() => openStep(step.id)}>{order.number}</button></td>
+                                      <td data-label="Customer">{order.customerName || 'Not specified'}</td>
+                                      <td data-label="Service / Job">{order.service || order.items.map((item) => item.item).filter(Boolean).join(', ') || 'Job Order'}</td>
+                                      <td data-label="Created">{formatCreatedDate(order.createdOn)}</td>
+                                      <td
+                                        data-label="Due date"
+                                        className={step.status === 'Completed' ? 'staff-order-due-completed' : overdue ? 'text-danger' : ''}
+                                      >
+                                        {formatDueDate(order.dueDate)}
+                                      </td>
+                                      <td data-label="Current department">{step.department?.name || 'Department'}</td>
+                                      <td data-label="Status"><span className={getStepStatusClass(step.status)}>{step.status}</span></td>
+                                    </tr>
+                                  )
+                                })}
+                                {!visibleOrderRows.length && (
+                                  <tr>
+                                    <td colSpan="7">
+                                      <div className="empty-state">
+                                        <span className="empty-icon"><StaffIcon name="search" /></span>
+                                        <strong>{staffOrderRows.length ? 'No orders match these filters' : 'No accepted Job Orders yet'}</strong>
+                                        <p>{staffOrderRows.length ? 'Try clearing some filters.' : 'Accept a pending Job Order from My Queue to add it here.'}</p>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div className="pagination">
+                            <span>Showing {filteredOrderRows.length ? (visibleOrderPage - 1) * orderPageSize + 1 : 0}–{Math.min(visibleOrderPage * orderPageSize, filteredOrderRows.length)} of {filteredOrderRows.length}</span>
+                            <div>
+                              <button className="button button-small" type="button" disabled={visibleOrderPage <= 1} onClick={() => setOrderPage(visibleOrderPage - 1)}>Previous</button>
+                              <span>Page {visibleOrderPage} of {orderPages}</span>
+                              <button className="button button-small" type="button" disabled={visibleOrderPage >= orderPages} onClick={() => setOrderPage(visibleOrderPage + 1)}>Next</button>
+                            </div>
+                          </div>
                         </section>
                       </>
                     )
@@ -1651,10 +1651,10 @@ const [reportGenerated, setReportGenerated] = useState(false)
                                 </div>
                                 <div className="notification-page-actions">
                                   {item.source === 'notification' && !item.is_read && (
-                                  <button className="button button-small staff-notification-read" type="button" onClick={() => markNotificationRead(item.id)}>Mark as read</button>
+                                    <button className="button button-small staff-notification-read" type="button" onClick={() => markNotificationRead(item.id)}>Mark as read</button>
                                   )}
                                   {item.order_step_id && item.source === 'notification' && (
-                                  <button className="button button-small" type="button" onClick={() => { openStep(item.order_step_id); markNotificationRead(item.id) }}>View</button>
+                                    <button className="button button-small" type="button" onClick={() => { openStep(item.order_step_id); markNotificationRead(item.id) }}>View</button>
                                   )}
                                 </div>
                               </article>
@@ -1958,8 +1958,8 @@ const [reportGenerated, setReportGenerated] = useState(false)
                       ? stepDetails.step.paused_at
                         ? 'Work is paused; resume before uploading proof or submitting.'
                         : (selectedFiles.length > 0 || stepDetails.proofs.some((proof) => new Date(proof.uploaded_at) >= new Date(stepDetails.step.started_at)))
-                        ? 'Ready to complete this step and release the next department.'
-                        : 'Attach at least one proof photo before submitting.'
+                          ? 'Ready to complete this step and release the next department.'
+                          : 'Attach at least one proof photo before submitting.'
                       : 'Each step is checked against your department assignment.'}
                   </span>
                   <span className="modal-spacer" />

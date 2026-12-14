@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import logo from '../viber_image_2026-12-01_13-03-53-342.png'
+import logo from '../viber_image_2026-12-01_13-03-53-342.webp'
 import { supabase } from '../lib/supabase'
 import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
 import { fetchCloudWorkspace } from '../secretary/supabaseStore'
@@ -683,7 +683,7 @@ export default function AdminApp() {
               : 'Account activated. The user can sign in again.'
             : account.role === 'staff'
               ? 'Staff account deactivated. Department responsibilities were released.'
-            : 'Account status updated.')
+              : 'Account status updated.')
       setNoticeType('success')
       setConfirmAction(null)
       await refresh()
@@ -738,13 +738,13 @@ export default function AdminApp() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="help-card"><span>Need a hand?</span><small>Manage access and production teams here.</small><button type="button" onClick={() => setNotice('Account management help is available from your system administrator.')}>Open guide <b>→</b></button></div>
+          <div className="help-card"><span>Need a hand?</span><small>Manage access and production teams here.</small><button type="button" onClick={() => setNotice('Account management help is available from your system administrator.')}>Open guide <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button></div>
         </div>
       </aside>
 
       <main className="dashboard-main admin-main">
         <header className="topbar">
-          <button className="mobile-menu" type="button" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}>☰</button>
+          <button className="mobile-menu" type="button" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
           <div className="breadcrumb"><span>Administration</span><b>/</b><strong>{page}</strong></div>
           <div className="topbar-actions">
             <div className="popover-anchor">

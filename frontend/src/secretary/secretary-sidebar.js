@@ -1,4 +1,4 @@
-import simbulanLogo from '../viber_image_2026-12-01_13-03-53-342.png';
+import simbulanLogo from '../viber_image_2026-12-01_13-03-53-342.webp';
 
 (() => {
   const SESSION_KEY = 'rgSimbulanSecretarySession';
