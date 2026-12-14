@@ -18,7 +18,7 @@ function activityEntry(message) {
 }
 
 function dateValue(value) {
-  if (!value) return 'â€”'
+  if (!value) return '—'
   return formatDate(String(value).slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -99,7 +99,7 @@ function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
         return <article className="surface-card customer-card staff-card" key={customer.id}>
           <div className="customer-card-header staff-card-header"><span className="avatar">{initials}</span><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></div>
           <h3>{customer.name || 'Unnamed customer'}</h3>
-          <p>{customer.email || 'â€”'}</p><p>{customer.phone || 'â€”'}</p><small>{customer.address || 'â€”'}</small>
+          <p>{customer.email || '—'}</p><p>{customer.phone || '—'}</p><small>{customer.address || '—'}</small>
           <div className="customer-card-foot"><span>{orders.length} {orders.length === 1 ? 'order' : 'orders'}</span><b>{formatMoney(total)}</b></div>
           <button className="button button-small customer-card-open staff-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
         </article>
@@ -149,7 +149,7 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
   return <div className="content-page customer-detail-page admin-customer-detail">
     <header className="page-header">
       <div><p className="eyebrow">CUSTOMER RECORD</p><h1>{customer.name || 'Unnamed customer'}</h1><p className="muted">Customer information and job-order history.</p></div>
-      <button className="button customer-back-button" type="button" onClick={onBack}>â† Back to customers</button>
+      <button className="button customer-back-button" type="button" onClick={onBack}>← Back to customers</button>
     </header>
     <div className="customer-detail-tabs" role="tablist" aria-label={`${customer.name || 'Customer'} details`}>
       {tabs.map((tab) => <button key={tab.key} id={`${idPrefix}-${tab.key}-tab`} className={activeTab === tab.key ? 'is-active' : ''} type="button" role="tab" aria-selected={activeTab === tab.key} aria-controls={`${idPrefix}-${tab.key === 'info' ? 'info' : 'orders'}-panel`} onClick={() => { setActiveTab(tab.key); if (tab.key === 'archive') setArchiveFilter('all') }}>{tab.label}{tab.count !== undefined && <b>{tab.count}</b>}</button>)}
@@ -159,15 +159,15 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
       <header className="customer-section-heading"><div><p className="eyebrow">CUSTOMER PROFILE</p><h2>Information</h2></div><button className="button button-small" type="button" onClick={onEdit}>Edit customer</button></header>
       <dl className="customer-info-grid">
         <div><dt>Status</dt><dd><span className={`customer-status customer-status-${status.toLowerCase()}`}>{status}</span></dd></div>
-        <div><dt>Email</dt><dd>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : 'â€”'}</dd></div>
-        <div><dt>Phone</dt><dd>{customer.phone ? <a href={`tel:${String(customer.phone).replace(/[^\d+]/g, '')}`}>{customer.phone}</a> : 'â€”'}</dd></div>
-        <div><dt>City</dt><dd>{city || 'â€”'}</dd></div>
+        <div><dt>Email</dt><dd>{customer.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : '—'}</dd></div>
+        <div><dt>Phone</dt><dd>{customer.phone ? <a href={`tel:${String(customer.phone).replace(/[^\d+]/g, '')}`}>{customer.phone}</a> : '—'}</dd></div>
+        <div><dt>City</dt><dd>{city || '—'}</dd></div>
       </dl>
-      <button className="button customer-info-toggle" type="button" aria-expanded={showMoreInfo} aria-controls={`${idPrefix}-more-info`} onClick={() => setShowMoreInfo((expanded) => !expanded)}><span>{showMoreInfo ? 'Show less' : 'Show more details'}</span><b aria-hidden="true">{showMoreInfo ? 'âˆ’' : '+'}</b></button>
+      <button className="button customer-info-toggle" type="button" aria-expanded={showMoreInfo} aria-controls={`${idPrefix}-more-info`} onClick={() => setShowMoreInfo((expanded) => !expanded)}><span>{showMoreInfo ? 'Show less' : 'Show more details'}</span><b aria-hidden="true">{showMoreInfo ? '−' : '+'}</b></button>
       <div id={`${idPrefix}-more-info`} className="customer-info-more" hidden={!showMoreInfo}>
-        <div><h3>Full address</h3><p>{address || 'â€”'}</p></div>
-        <div><h3>Notes</h3><p className="customer-note-value">{notes || 'â€”'}</p></div>
-        <div><h3>Customer since</h3><p>{since ? formatDate(String(since).slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : 'â€”'}</p></div>
+        <div><h3>Full address</h3><p>{address || '—'}</p></div>
+        <div><h3>Notes</h3><p className="customer-note-value">{notes || '—'}</p></div>
+        <div><h3>Customer since</h3><p>{since ? formatDate(String(since).slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : '—'}</p></div>
       </div>
     </section>
 
@@ -176,12 +176,12 @@ function AdminCustomerDetail({ customer, orders, status, onBack, onEdit, onViewO
       {activeTab === 'archive' && <div className="customer-archive-filters" role="group" aria-label="Filter archived orders">{[['all', 'All'], ['done', 'Served'], ['cancelled', 'Cancelled']].map(([filter, label]) => <button key={filter} type="button" className={archiveFilter === filter ? 'is-active' : ''} aria-pressed={archiveFilter === filter} onClick={() => setArchiveFilter(filter)}>{label}<b>{archiveCounts[filter]}</b></button>)}</div>}
       {displayedOrders.length ? <div className="customer-order-list">{displayedOrders.map((order) => <article className="customer-order-row" key={order.id}>
         <div className="customer-order-summary">
-          <div className="customer-order-identity"><strong className="customer-order-number">{order.number || 'â€”'}</strong><span>{dateValue(order.createdAt)}</span></div>
+          <div className="customer-order-identity"><strong className="customer-order-number">{order.number || '—'}</strong><span>{dateValue(order.createdAt)}</span></div>
           {orderStatus(order)}
           <strong className="customer-order-total">{formatMoney(Number(order.total || 0))}</strong>
           <button className="button button-small" type="button" onClick={() => onViewOrder(order)}>View details</button>
         </div>
-      </article>)}</div> : <div className="empty-state"><span className="empty-icon">âŒ•</span><strong>{activeTab === 'active' ? 'No active orders' : 'No archived orders yet'}</strong></div>}
+      </article>)}</div> : <div className="empty-state"><span className="empty-icon">⌕</span><strong>{activeTab === 'active' ? 'No active orders' : 'No archived orders yet'}</strong></div>}
       <div className="customer-order-list-footer"><p>Showing {displayedOrders.length} of {displayedOrders.length} orders</p></div>
       {activeTab === 'active' && <div className="customer-active-subtotal"><span>Subtotal (all active orders)</span><strong>{formatMoney(activeOrders.reduce((sum, order) => sum + Number(order.total || 0), 0))}</strong></div>}
     </section>
@@ -209,7 +209,7 @@ function AdminOverview({ workspace, accounts, loading = false, error = '' }) {
     ['customers', 'Customers', workspace.customers.length, 'Customer records'],
     ['team', 'Team', <>{activeStaff}<span> / {accounts.length}</span></>, 'Active staff / total accounts'],
   ]
-  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note]) => <article key={icon}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? 'â€”' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}</article>)}</section>
+  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note]) => <article key={icon}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? '—' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}</article>)}</section>
 }
 
 function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
@@ -223,10 +223,10 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
 
       <section className="admin-dashboard-bottom">
         <section className="admin-panel admin-dashboard-orders">
-          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all â†’</button></div>
+          <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all ←’</button></div>
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Job order</th><th>Customer</th><th>Due date</th><th>Status</th></tr></thead>
-            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || 'â€”'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || 'â€”'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
+            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || '—'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || '—'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
               {!recentOrders.length && <tr><td colSpan="4"><div className="admin-empty">No job orders yet.</div></td></tr>}
             </tbody>
           </table></div>
@@ -550,7 +550,7 @@ export default function AdminRecords({ page, accounts, onNotice, onNavigate, onW
       {recordModal === 'customer' && (
         <div className="modal-backdrop" role="presentation">
           <section className="admin-modal admin-record-modal" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
-            <div className="modal-header"><div><span>CUSTOMER RECORD</span><h2 id="record-modal-title">{workspace.customers.some((customer) => customer.id === recordForm.id) ? 'Edit customer' : 'Add customer'}</h2></div><button type="button" aria-label="Close dialog" onClick={() => setRecordModal('')}>Ã—</button></div>
+            <div className="modal-header"><div><span>CUSTOMER RECORD</span><h2 id="record-modal-title">{workspace.customers.some((customer) => customer.id === recordForm.id) ? 'Edit customer' : 'Add customer'}</h2></div><button type="button" aria-label="Close dialog" onClick={() => setRecordModal('')}>×</button></div>
             <form onSubmit={submitCustomer}>
               <div className="admin-form-grid">
                 <label><span>Customer name</span><input autoFocus value={recordForm.name || ''} onChange={(event) => setField('name', event.target.value)} />{formErrors.name && <small className="field-error">{formErrors.name}</small>}</label>
