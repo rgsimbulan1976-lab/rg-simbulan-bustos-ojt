@@ -226,7 +226,7 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
           <div className="admin-section-heading"><div><p className="admin-eyebrow">RECORDS</p><h2>Recent job orders</h2></div><button type="button" className="admin-text-button" onClick={() => onNavigate('Job Orders')}>View all →</button></div>
           <div className="admin-table-wrap"><table className="admin-table">
             <thead><tr><th>Job order</th><th>Customer</th><th>Due date</th><th>Status</th></tr></thead>
-            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || '—'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || '—'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} /></td></tr>)}
+            <tbody>{recentOrders.map((order) => <tr key={order.id}><td><strong>{order.number || '—'}</strong><small>{dateValue(order.createdAt)}</small></td><td>{order.customerName || '—'}</td><td>{dateValue(order.dueDate)}</td><td><StatusBadge status={order.status || 'New'} label={order.status === 'Completed' ? 'Served' : order.status || 'New'} /></td></tr>)}
               {!recentOrders.length && <tr><td colSpan="4"><div className="admin-empty">No job orders yet.</div></td></tr>}
             </tbody>
           </table></div>

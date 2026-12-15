@@ -56,9 +56,10 @@ function DonutChart({ rows, onStatus }) {
   return <><div className="da-breakdown"><svg className="da-donut" viewBox="0 0 140 140" role="group" aria-label={`${total} orders by status`}><circle className="da-donut__track" cx="70" cy="70" r="49" />{rows.filter((row) => row.value).map((row) => {
     const length = row.value / total * 100
     const start = offset; offset += length
-    const detail = `${row.status}: ${row.value} (${length.toFixed(1)}%)`
+    const statusLabel = row.status === 'Completed' ? 'Served' : row.status
+    const detail = `${statusLabel}: ${row.value} (${length.toFixed(1)}%)`
     return <circle key={row.status} className={`da-donut__segment da-status--${statusKey(row.status)}`} cx="70" cy="70" r="49" pathLength="100" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-start} transform="rotate(-90 70 70)" tabIndex="0" role="button" aria-label={`${detail}. View orders`} onClick={() => onStatus(row.status)} onKeyDown={(event) => { if (['Enter', ' '].includes(event.key)) { event.preventDefault(); onStatus(row.status) } }} onFocus={() => setTooltip(detail)} onMouseEnter={() => setTooltip(detail)} onBlur={() => setTooltip('')} onMouseLeave={() => setTooltip('')}><title>{detail}</title></circle>
-  })}<text className="da-donut__total" x="70" y="68" textAnchor="middle">{total}</text><text x="70" y="84" textAnchor="middle">orders</text></svg><div className="da-legend">{rows.map((row) => <button type="button" key={row.status} className={`da-status--${statusKey(row.status)} ${row.value ? '' : 'da-legend__zero'}`} onClick={() => onStatus(row.status)} title={`${total ? (row.value / total * 100).toFixed(1) : 0}%`}><i /><span>{row.status}</span><b>{row.value}</b></button>)}</div></div><ChartTooltip text={tooltip || 'Select a status to view matching orders'} /></>
+  })}<text className="da-donut__total" x="70" y="68" textAnchor="middle">{total}</text><text x="70" y="84" textAnchor="middle">orders</text></svg><div className="da-legend">{rows.map((row) => { const statusLabel = row.status === 'Completed' ? 'Served' : row.status; return <button type="button" key={row.status} className={`da-status--${statusKey(row.status)} ${row.value ? '' : 'da-legend__zero'}`} onClick={() => onStatus(row.status)} title={`${total ? (row.value / total * 100).toFixed(1) : 0}%`}><i /><span>{statusLabel}</span><b>{row.value}</b></button> })}</div></div><ChartTooltip text={tooltip || 'Select a status to view matching orders'} /></>
 }
 function DepositChart({ rows }) {
   const [tooltip, setTooltip] = useState('')

@@ -342,8 +342,10 @@ function getRouteStatus(order, steps = []) {
 
 function StatusBadge({ order, workflowStatus = order.status }) {
   const overdue = isOverdue({ ...order, status: workflowStatus })
-  const label = overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus
-  return <AnalyticsStatusBadge status={overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus || 'New'} label={label || 'New'} />
+  const rawLabel = overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus
+  const label = rawLabel === 'Completed' ? 'Served' : (rawLabel || 'New')
+  const statusForClass = overdue ? 'Overdue' : order.isDraft ? 'Draft' : workflowStatus || 'New'
+  return <AnalyticsStatusBadge status={statusForClass} label={label} />
 }
 
 function CurrentDepartmentProgress({ order, steps = [] }) {
