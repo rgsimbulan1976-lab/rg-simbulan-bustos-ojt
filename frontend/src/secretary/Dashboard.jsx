@@ -696,18 +696,14 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
   const pending = orders.filter((order) => ['New', 'Confirmed'].includes(order.status) && !order.isDraft).length
   const inProgress = orders.filter((order) => ['In Progress', 'Quality Check', 'Ready for Delivery'].includes(order.status)).length
   const overdue = orders.filter(isOverdue).length
-  const revenue = orders.filter((order) => order.createdAt?.startsWith(thisMonth)).reduce((sum, order) => sum + Number(order.total || 0), 0)
-  const unpaid = orders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.deposit || 0)), 0)
   const metrics = [
     ['Total Orders', orders.length, 'Across all job stages', '▤', 'green', 'all'],
     ['New / Pending', pending, 'Awaiting confirmation', '◷', 'amber', 'pending'],
     ['In Progress', inProgress, 'Being worked on', '↗', 'blue', 'progress'],
     ['Served Today', completedToday, 'Ready for hand-off', '✓', 'green', 'completedToday'],
     ['Overdue', overdue, 'Needs immediate attention', '!', 'red', 'overdue'],
-    ['Revenue · This Month', formatMoney(revenue), 'Value of new orders', '₱', 'violet', 'revenue'],
-    ['Unpaid Balance', formatMoney(unpaid), 'Remaining from all orders', '◒', 'amber', 'unpaid'],
   ]
-  const attention = orders.filter((order) => isOverdue(order) || order.dueDate === today || !order.assignedTo || order.total > order.deposit)
+  const attention = orders.filter((order) => isOverdue(order) || order.dueDate === today || !order.assignedTo)
   const sortedAttention = [...attention].sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5)
   const recentOrders = [...orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 7)
   const upcoming = [...orders].filter((order) => order.status !== 'Completed' && order.status !== 'Cancelled').sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5)
@@ -746,9 +742,9 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
       <div className="dashboard-grid">
         <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">ACTIVITY</p><h2>Orders over time</h2></div><span className="select-label">Last 7 days</span></div><TrendChart orders={orders} /></section>
         <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">BREAKDOWN</p><h2>Orders by status</h2></div></div><StatusChart orders={orders} /></section>
-        <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">COLLECTIONS</p><h2>Revenue trend</h2></div><span className="chart-total">Deposits</span></div><RevenueChart orders={orders} /></section>
+        
         <section className="surface-card attention-card"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attention.length}</span></div>
-          <div className="attention-list">{sortedAttention.map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${isOverdue(order) ? 'mark-red' : order.dueDate === today ? 'mark-amber' : !order.assignedTo ? 'mark-blue' : 'mark-gray'}`}>{isOverdue(order) ? '!' : order.dueDate === today ? '◷' : !order.assignedTo ? '↗' : '₱'}</span><span className="attention-copy"><strong>{isOverdue(order) ? 'Overdue order' : order.dueDate === today ? 'Due today' : !order.assignedTo ? 'Unassigned order' : 'Payment due'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{formatMoney(Math.max(0, order.total - order.deposit))}</b></span></button>)}
+          <div className="attention-list">{sortedAttention.map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${isOverdue(order) ? 'mark-red' : order.dueDate === today ? 'mark-amber' : !order.assignedTo ? 'mark-blue' : 'mark-gray'}`}>{isOverdue(order) ? '!' : order.dueDate === today ? '◷' : !order.assignedTo ? '↗' : '₱'}</span><span className="attention-copy"><strong>{isOverdue(order) ? 'Overdue order' : order.dueDate === today ? 'Due today' : !order.assignedTo ? 'Unassigned order' : 'Payment due'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}</span></button>)}
             {!sortedAttention.length && <EmptyState title="All caught up" message="Nothing needs attention right now." />}
           </div>
         </section>
@@ -777,8 +773,6 @@ function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveSta
   const openOrders = orders.filter((order) => !['Completed', 'Cancelled'].includes(order.status) && !order.isDraft)
   const overdueOrders = orders.filter((order) => !order.isDraft && isOverdue(order))
   const dueSoonOrders = orders.filter((order) => !order.isDraft && !['Completed', 'Cancelled'].includes(order.status) && !isOverdue(order) && order.dueDate >= today && order.dueDate <= dateAfterDays(7))
-  const monthlyOrderValue = orders.filter((order) => !order.isDraft && order.createdAt?.startsWith(thisMonth)).reduce((sum, order) => sum + Number(order.total || 0), 0)
-  const unpaid = orders.filter((order) => !order.isDraft).reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.deposit || 0)), 0)
   const overviewMetrics = [
     ['Open Orders', openOrders.length, 'Active work orders', 'orders', 'green', 'open'],
     ['Pending', pending, 'Awaiting confirmation', 'pending', 'amber', 'pending'],
@@ -798,13 +792,7 @@ function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveSta
       <div className="overview-metrics">
         {overviewMetrics.map(([title, value, note, icon, tone, filter]) => <MetricCard key={title} title={title} value={value} note={note} icon={icon} tone={tone} active={false} onClick={() => onFilter(filter)} />)}
       </div>
-      <section className="finance-snapshot" aria-labelledby="finance-snapshot-title">
-        <div className="finance-snapshot-heading"><p className="eyebrow">FINANCE</p><h2 id="finance-snapshot-title">Financial snapshot</h2></div>
-        <div className="finance-summary">
-          <button className="finance-summary-item" type="button" onClick={() => onFilter('all')}><span>Order value created this month</span><strong>{formatMoney(monthlyOrderValue)}</strong><small>Based on order date</small></button>
-          <button className="finance-summary-item" type="button" onClick={() => onFilter('unpaid')}><span>Unpaid balance</span><strong>{formatMoney(unpaid)}</strong><small>Outstanding across orders</small></button>
-        </div>
-      </section>
+      
     </section>
     <section className="primary-workspace-grid"><section className="dashboard-section pipeline-workspace"><div className="section-heading"><div><p className="eyebrow">WORKFLOW</p><h2>Order pipeline</h2><p className="muted pipeline-scroll-hint">Scroll horizontally to see all stages.</p></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="kanban">{PIPELINE.map((status) => { const cards = orders.filter((order) => order.status === status && !order.isDraft); return <div className="kanban-column" key={status} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('text/order-id'); if (id) onMoveStatus(id, status) }}><div className="kanban-heading"><span><i className={`stage-dot stage-${status.toLowerCase().replaceAll(' ', '-')}`} />{status}</span><b>{cards.length}</b></div><div className="kanban-cards">{cards.slice(0, 4).map((order) => { const person = staffById[order.assignedTo]; return <article className="kanban-card" key={order.id} draggable onDragStart={(event) => event.dataTransfer.setData('text/order-id', order.id)} onClick={() => onOpenOrder(order)}><div className="kanban-card-top"><b>{order.number}</b><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></div><strong>{order.service}</strong><span className="kanban-customer">{order.customerName}</span><div className="kanban-card-foot"><span className={isOverdue(order) ? 'text-danger' : ''}>Due {formatDate(order.dueDate)}</span>{person ? <Avatar name={person.name} color={person.color} /> : <span className="unassigned">Unassigned</span>}</div></article> })}{!cards.length && <span className="column-empty">No orders here</span>}{cards.length > 4 && <button className="more-orders" onClick={() => onFilter(status)}>+ {cards.length - 4} more</button>}</div></div> })}</div></section><aside className="surface-card attention-card attention-workspace"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attentionOrders.length}</span></div><div className="attention-tabs" role="tablist" aria-label="Attention filters"><button className={attentionView === 'overdue' ? 'is-active' : ''} onClick={() => setAttentionView('overdue')} role="tab" aria-selected={attentionView === 'overdue'}>Overdue <b>{overdueOrders.length}</b></button><button className={attentionView === 'soon' ? 'is-active' : ''} onClick={() => setAttentionView('soon')} role="tab" aria-selected={attentionView === 'soon'}>Due soon <b>{dueSoonOrders.length}</b></button></div><div className="attention-list">{attentionOrders.slice(0, 6).map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${attentionView === 'overdue' ? 'mark-red' : 'mark-amber'}`} aria-hidden="true">{attentionView === 'overdue' ? <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg> : <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}</span><span className="attention-copy"><strong>{attentionView === 'overdue' ? 'Overdue order' : 'Due soon'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{order.service}</b></span></button>)}{!attentionOrders.length && <EmptyState title={attentionView === 'overdue' ? 'No overdue orders' : 'No upcoming deadlines'} message="You are all caught up." />}</div></aside></section>
     <DashboardAnalytics orders={orders} onStatus={onFilter} loading={loading} error={error} />
@@ -820,8 +808,6 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
   const overdue = orders.filter(isOverdue)
   const unassigned = openOrders.filter((order) => !order.assignedTo)
   const stageCounts = Object.fromEntries(PIPELINE.map((stage) => [stage, orders.filter((order) => order.status === stage).length]))
-  const revenue = orders.filter((order) => order.createdAt?.startsWith(today.slice(0, 7))).reduce((sum, order) => sum + Number(order.total || 0), 0)
-  const unpaid = orders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.deposit || 0)), 0)
   const pending = orders.filter((order) => ['New', 'Confirmed'].includes(order.status)).length
   const inProgress = orders.filter((order) => order.status === 'In Progress').length
   const ready = orders.filter((order) => order.status === 'Ready for Delivery').length
@@ -845,7 +831,7 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
       <MetricCard title="Needs attention" value={`${overdue.length} Overdue`} note={`${openOrders.filter((order) => order.dueDate >= today && order.dueDate <= dateAfterDays(7)).length} due within 7 days`} icon="!" tone="red" onClick={() => setFilter('overdue')} />
       <MetricCard title="Active job orders" value={`${openOrders.length} Active`} note={`${pending} New/Pending · ${inProgress} In Progress`} icon="□" tone="green" onClick={() => setFilter('all')} />
       <MetricCard title="Ready & completed" value={`${ready} Ready`} note={`${ready} Ready for Delivery · ${completedToday} Completed today`} icon="✓" tone="blue" onClick={() => setFilter('Ready for Delivery')} />
-      <MetricCard title="Unpaid balance" value={formatMoney(unpaid)} note={`${formatMoney(revenue)} billed this month`} icon="₱" tone="amber" onClick={() => onFilter('unpaid')} />
+      
     </section>
     <section className="surface-card order-workspace">
       <div className="section-heading"><div><p className="eyebrow">DAILY WORKSPACE</p><h2>Order management</h2></div><button className="button button-quiet" onClick={() => onFilter('all')}>Open all orders</button></div>
@@ -853,7 +839,7 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
       <div className="stage-stepper" aria-label="Order stage summary">{PIPELINE.map((stage, index) => <button key={stage} className={filter === stage ? 'is-active' : ''} onClick={() => setFilter(stage)}><span>{stage === 'Ready for Delivery' ? 'Ready' : stage}</span><b>{stageCounts[stage]}</b>{index < PIPELINE.length - 1 && <i aria-hidden="true" />}</button>)}</div>
       <div className="table-scroll workspace-table"><table className="data-table"><thead><tr><th>Order ID & date</th><th>Customer & service</th><th>Priority</th><th>Due date</th><th>Assigned staff</th><th>Stage</th><th>Payment</th><th>Quick action</th></tr></thead><tbody>{visible.map((order) => { const next = nextStage[order.status]; const assigned = staff.find((person) => person.id === order.assignedTo); return <tr className={isOverdue(order) ? 'order-row-overdue' : ''} key={order.id}><td><button className="link-button" onClick={() => onOpenOrder(order)}>{order.number}</button><small>{formatDate(order.createdAt, { month: 'short', day: 'numeric', year: 'numeric' })}</small></td><td><strong>{order.customerName}</strong><small className="workspace-service">{order.service}</small></td><td><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></td><td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}{isOverdue(order) && <span className="overdue-badge">Overdue</span>}</td><td>{assigned ? <span className="staff-inline"><Avatar name={assigned.name} color={assigned.color} />{assigned.name}</span> : <select className="inline-assignment" aria-label={`Assign staff to ${order.number}`} value="" onChange={(event) => { if (event.target.value) onAssign(order.id, event.target.value) }}><option value="">Assign staff…</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select>}</td><td><StatusBadge order={order} /></td><td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td><td>{next ? <button className="button button-small button-primary" onClick={() => onMoveStatus(order.id, next)}>{actionLabel(order.status)}</button> : <button className="button button-small" onClick={() => onOpenOrder(order)}>View</button>}</td></tr> })}{!visible.length && <tr><td colSpan="8"><EmptyState title="No matching job orders" message="Try another workspace filter." /></td></tr>}</tbody></table></div>
     </section>
-    <section className="dashboard-bottom-grid"><details className="surface-card analytics-drawer"><summary>Show Performance & Revenue Charts</summary><div className="analytics-drawer-grid"><section className="chart-card"><div className="section-heading"><h2>Orders over time</h2><span className="select-label">Last 7 days</span></div><TrendChart orders={orders} /></section><section className="chart-card"><div className="section-heading"><h2>Orders by status</h2></div><StatusChart orders={orders} /></section><section className="chart-card"><div className="section-heading"><h2>Revenue trend</h2></div><RevenueChart orders={orders} /></section></div></details><aside className="surface-card dashboard-audit"><div className="section-heading"><div><p className="eyebrow">RECENT ACTIVITY</p><h2>Audit trail</h2></div></div><div className="activity-feed">{activity.slice(0, 6).map((event) => <div className="activity-item" key={event.id}><span className="activity-marker" /><p>{event.message}<small>{formatDate(event.date, { month: 'short', day: 'numeric', year: 'numeric' })}</small></p></div>)}</div></aside></section>
+    <section className="dashboard-bottom-grid"><details className="surface-card analytics-drawer"><summary>Show Performance Charts</summary><div className="analytics-drawer-grid"><section className="chart-card"><div className="section-heading"><h2>Orders over time</h2><span className="select-label">Last 7 days</span></div><TrendChart orders={orders} /></section><section className="chart-card"><div className="section-heading"><h2>Orders by status</h2></div><StatusChart orders={orders} /></section></div></details><aside className="surface-card dashboard-audit"><div className="section-heading"><div><p className="eyebrow">RECENT ACTIVITY</p><h2>Audit trail</h2></div></div><div className="activity-feed">{activity.slice(0, 6).map((event) => <div className="activity-item" key={event.id}><span className="activity-marker" /><p>{event.message}<small>{formatDate(event.date, { month: 'short', day: 'numeric', year: 'numeric' })}</small></p></div>)}</div></aside></section>
   </div>
 }
 
@@ -2595,4 +2581,4 @@ export default function Dashboard() {
       <AppAlert message={toast} tone={toast.toLowerCase().includes('failed') || toast.toLowerCase().includes('unable') ? 'error' : 'success'} onClose={() => setToast('')} />
     </div>
   )
-}
+}

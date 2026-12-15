@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { dateKey, money, statusKey, useDashboardKpis, useDeposits, useOrdersOverTime, useStatusBreakdown } from './dashboardData'
+import { dateKey, money, statusKey, useDashboardKpis, useOrdersOverTime, useStatusBreakdown } from './dashboardData'
 import './dashboardAnalytics.css'
 
 export function EmptyState({ children = 'No records for this period.' }) {
@@ -73,14 +73,11 @@ function DepositChart({ rows }) {
 }
 export default function DashboardAnalytics({ orders, onStatus, loading = false, error = '' }) {
   const [range, setRange] = useState(7)
-  const [months, setMonths] = useState(6)
   const today = dateKey(new Date())
   const days = useOrdersOverTime(orders, range, today)
   const statuses = useStatusBreakdown(orders)
-  const deposits = useDeposits(orders, months, today)
-  return <section className="da-analytics" aria-label="Performance analytics"><header className="da-heading"><div><p className="da-eyebrow">PERFORMANCE</p><h2>Analytics</h2></div><span>Orders and collections over time</span></header><div className="da-charts">
+  return <section className="da-analytics" aria-label="Performance analytics"><header className="da-heading"><div><p className="da-eyebrow">PERFORMANCE</p><h2>Analytics</h2></div><span>Orders and production status over time</span></header><div className="da-charts da-charts--two">
     <ChartCard eyebrow="ACTIVITY" title="Orders over time" loading={loading} error={error} controls={<div className="da-ranges" role="group" aria-label="Orders chart date range">{[7, 30, 90].map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => setRange(days)}>{days}d</button>)}</div>}><LineChart rows={days} /></ChartCard>
     <ChartCard eyebrow="BREAKDOWN" title="Orders by status" loading={loading} error={error}><DonutChart rows={statuses} onStatus={onStatus} /></ChartCard>
-    <ChartCard eyebrow="COLLECTIONS" title="Deposits collected" loading={loading} error={error} controls={<select className="da-select" aria-label="Collections range by payment date" value={months} onChange={(event) => setMonths(Number(event.target.value))}><option value="3">Payment date · 3 months</option><option value="6">Payment date · 6 months</option></select>}><DepositChart rows={deposits} /></ChartCard>
   </div></section>
 }
