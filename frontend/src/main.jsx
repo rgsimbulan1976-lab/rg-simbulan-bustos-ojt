@@ -25,6 +25,7 @@ function App() {
   const [messageType, setMessageType] = useState('error')
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [failedAttempts, setFailedAttempts] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -86,6 +87,23 @@ function App() {
     return () => { active = false }
   }, [])
 
+  async function fetchAttempts(email) {
+    if (!isSupabaseConfigured || !email.trim()) return
+    try {
+      const { data } = await supabase.functions.invoke('account-login', {
+        method: 'GET',
+        headers: { 'x-email': email.trim().toLowerCase() },
+      })
+      // GET is not supported via invoke; use fetch directly
+      const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/account-login?email=${encodeURIComponent(email.trim().toLowerCase())}`
+      const res = await fetch(url, { headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY, Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` } })
+      if (res.ok) {
+        const result = await res.json()
+        setFailedAttempts(Number(result.failedAttempts || 0))
+      }
+    } catch { /* ignore — dots just stay at 0 */ }
+  }
+
   async function handleLogin(event) {
     event.preventDefault()
     if (isLoading) return
@@ -104,6 +122,7 @@ function App() {
             const response = await error.context.clone().json().catch(() => null)
             loginError = typeof response?.error === 'string' ? response.error : ''
           }
+          if (loginResult?.failedAttempts !== undefined) setFailedAttempts(Number(loginResult.failedAttempts))
           setIsLoggedIn(false)
           setMessageType('error')
           setLoginMessage(loginError || 'Invalid email or password.')
@@ -141,6 +160,7 @@ function App() {
         sessionStorage.removeItem('rgSimbulanStaffPage')
         setIsLoggedIn(true)
         setMessageType('success')
+        setFailedAttempts(0)
         setLoginMessage(account.role === 'staff' ? 'Welcome. Opening your staff workspace...' : 'Welcome. Opening Job Orders...')
         window.setTimeout(() => { window.location.href = getDashboardPath(account.role) }, 600)
       } catch (error) {
@@ -196,7 +216,7 @@ function App() {
           </div>
 
           <label htmlFor="username">{isSupabaseConfigured ? 'Email' : 'Username'}</label>
-          <input id="username" name="username" type={isSupabaseConfigured ? 'email' : 'text'} autoComplete="username" placeholder={isSupabaseConfigured ? 'Enter your email address' : 'Enter your username'} value={username} onChange={(event) => setUsername(event.target.value)} required disabled={isLoading} />
+          <input id="username" name="username" type={isSupabaseConfigured ? 'email' : 'text'} autoComplete="username" placeholder={isSupabaseConfigured ? 'Enter your email address' : 'Enter your username'} value={username} onChange={(event) => setUsername(event.target.value)} onBlur={(event) => fetchAttempts(event.target.value)} required disabled={isLoading} />
 
           <div className="password-label">
             <label htmlFor="password">Password</label>
@@ -213,6 +233,16 @@ function App() {
           </div>
 
           {loginMessage && <p className={`login-message ${isLoggedIn || messageType === 'success' ? 'success' : messageType === 'info' ? 'info' : 'error'}`} role="status">{loginMessage}</p>}
+          {isSupabaseConfigured && (
+            <div className="login-attempts" aria-label={`${failedAttempts} of 5 login attempts used`}>
+              <span className="login-attempts-label">Login attempts</span>
+              <span className="login-attempts-dots" role="img" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((dot) => (
+                  <i key={dot} className={`attempt-dot ${dot <= failedAttempts ? 'attempt-dot--used' : ''} ${failedAttempts >= 5 && dot <= 5 ? 'attempt-dot--locked' : ''}`} />
+                ))}
+              </span>
+            </div>
+          )}
           <button className={`login-button${isLoading ? ' login-button--loading' : ''}`} type="submit" disabled={isLoading} aria-busy={isLoading}>
             {isLoading ? (
               <span className="login-spinner" aria-hidden="true" />

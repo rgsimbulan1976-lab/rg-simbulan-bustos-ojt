@@ -309,6 +309,45 @@ input:disabled {
   background: rgb(16 185 129 / 12%);
 }
 
+.login-attempts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 1.1rem;
+}
+
+.login-attempts-label {
+  display: block;
+  margin: 0;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.login-attempts-dots {
+  display: flex;
+  gap: 7px;
+}
+
+.attempt-dot {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.attempt-dot--used {
+  background: #ef4444;
+  transform: scale(1.1);
+}
+
+.attempt-dot--locked {
+  background: #991b1b;
+  box-shadow: 0 0 0 2px rgb(239 68 68 / 30%);
+}
+
 @media (max-width: 1280px) {
   .image-copy {
     width: min(38rem, 46vw);

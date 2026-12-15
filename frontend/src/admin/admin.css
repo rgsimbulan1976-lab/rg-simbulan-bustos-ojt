@@ -1329,6 +1329,12 @@
   gap: 5px;
 }
 
+.status-pill.locked {
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 700;
+}
+
 .admin-actions button {
   border: 1px solid var(--border, #dfe5e1);
   background: var(--surface, #fff);

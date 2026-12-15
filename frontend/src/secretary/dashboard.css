@@ -2724,6 +2724,46 @@ button:disabled {
   gap: 16px;
 }
 
+.customer-search-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 0 10px;
+  height: 34px;
+  width: 240px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  transition: border-color 0.15s;
+}
+
+.customer-search-inline:focus-within {
+  border-color: var(--green);
+}
+
+.customer-search-inline svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  stroke: var(--muted);
+  stroke-width: 2;
+  fill: none;
+}
+
+.customer-search-inline input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 0.82rem;
+  color: var(--text);
+  outline: none;
+}
+
+.customer-search-inline input::placeholder {
+  color: var(--muted);
+}
+
 .customer-filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3430,7 +3470,14 @@ button:disabled {
 }
 
 .staff-assignment-card {
+  display: flex;
+  flex-direction: column;
   padding: 13px;
+}
+
+.staff-assignment-card .staff-card-open {
+  margin-top: auto;
+  padding-top: 10px;
 }
 
 .staff-assignment-card .staff-card-header .avatar {
@@ -3480,10 +3527,14 @@ button:disabled {
   margin-top: 9px !important;
   padding-top: 9px;
   font-size: .63rem !important;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .staff-assignment-card .staff-card-open {
-  margin-top: 10px;
+  margin-top: auto;
+  padding-top: 10px;
 }
 
 .staff-active-indicator {

@@ -742,7 +742,7 @@ function LegacyDashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onM
       <div className="dashboard-grid">
         <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">ACTIVITY</p><h2>Orders over time</h2></div><span className="select-label">Last 7 days</span></div><TrendChart orders={orders} /></section>
         <section className="surface-card chart-card"><div className="section-heading"><div><p className="eyebrow">BREAKDOWN</p><h2>Orders by status</h2></div></div><StatusChart orders={orders} /></section>
-        
+
         <section className="surface-card attention-card"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attention.length}</span></div>
           <div className="attention-list">{sortedAttention.map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${isOverdue(order) ? 'mark-red' : order.dueDate === today ? 'mark-amber' : !order.assignedTo ? 'mark-blue' : 'mark-gray'}`}>{isOverdue(order) ? '!' : order.dueDate === today ? '◷' : !order.assignedTo ? '↗' : '₱'}</span><span className="attention-copy"><strong>{isOverdue(order) ? 'Overdue order' : order.dueDate === today ? 'Due today' : !order.assignedTo ? 'Unassigned order' : 'Payment due'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}</span></button>)}
             {!sortedAttention.length && <EmptyState title="All caught up" message="Nothing needs attention right now." />}
@@ -792,7 +792,7 @@ function DashboardPage({ workspace, onFilter, onOpenOrder, onNewOrder, onMoveSta
       <div className="overview-metrics">
         {overviewMetrics.map(([title, value, note, icon, tone, filter]) => <MetricCard key={title} title={title} value={value} note={note} icon={icon} tone={tone} active={false} onClick={() => onFilter(filter)} />)}
       </div>
-      
+
     </section>
     <section className="primary-workspace-grid"><section className="dashboard-section pipeline-workspace"><div className="section-heading"><div><p className="eyebrow">WORKFLOW</p><h2>Order pipeline</h2><p className="muted pipeline-scroll-hint">Scroll horizontally to see all stages.</p></div><button className="button button-quiet" onClick={() => onFilter('all')}>View all orders</button></div><div className="kanban">{PIPELINE.map((status) => { const cards = orders.filter((order) => order.status === status && !order.isDraft); return <div className="kanban-column" key={status} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const id = event.dataTransfer.getData('text/order-id'); if (id) onMoveStatus(id, status) }}><div className="kanban-heading"><span><i className={`stage-dot stage-${status.toLowerCase().replaceAll(' ', '-')}`} />{status}</span><b>{cards.length}</b></div><div className="kanban-cards">{cards.slice(0, 4).map((order) => { const person = staffById[order.assignedTo]; return <article className="kanban-card" key={order.id} draggable onDragStart={(event) => event.dataTransfer.setData('text/order-id', order.id)} onClick={() => onOpenOrder(order)}><div className="kanban-card-top"><b>{order.number}</b><span className={`priority priority-${order.priority.toLowerCase()}`}>{order.priority}</span></div><strong>{order.service}</strong><span className="kanban-customer">{order.customerName}</span><div className="kanban-card-foot"><span className={isOverdue(order) ? 'text-danger' : ''}>Due {formatDate(order.dueDate)}</span>{person ? <Avatar name={person.name} color={person.color} /> : <span className="unassigned">Unassigned</span>}</div></article> })}{!cards.length && <span className="column-empty">No orders here</span>}{cards.length > 4 && <button className="more-orders" onClick={() => onFilter(status)}>+ {cards.length - 4} more</button>}</div></div> })}</div></section><aside className="surface-card attention-card attention-workspace"><div className="section-heading"><div><p className="eyebrow">PRIORITIES</p><h2>Needs attention</h2></div><span className="attention-count">{attentionOrders.length}</span></div><div className="attention-tabs" role="tablist" aria-label="Attention filters"><button className={attentionView === 'overdue' ? 'is-active' : ''} onClick={() => setAttentionView('overdue')} role="tab" aria-selected={attentionView === 'overdue'}>Overdue <b>{overdueOrders.length}</b></button><button className={attentionView === 'soon' ? 'is-active' : ''} onClick={() => setAttentionView('soon')} role="tab" aria-selected={attentionView === 'soon'}>Due soon <b>{dueSoonOrders.length}</b></button></div><div className="attention-list">{attentionOrders.slice(0, 6).map((order) => <button className="attention-item" key={order.id} onClick={() => onOpenOrder(order)}><span className={`attention-mark ${attentionView === 'overdue' ? 'mark-red' : 'mark-amber'}`} aria-hidden="true">{attentionView === 'overdue' ? <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16h.01" /></svg> : <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}</span><span className="attention-copy"><strong>{attentionView === 'overdue' ? 'Overdue order' : 'Due soon'}</strong><small>{order.number} · {order.customerName}</small></span><span className="attention-right">{formatDate(order.dueDate)}<b>{order.service}</b></span></button>)}{!attentionOrders.length && <EmptyState title={attentionView === 'overdue' ? 'No overdue orders' : 'No upcoming deadlines'} message="You are all caught up." />}</div></aside></section>
     <DashboardAnalytics orders={orders} onStatus={onFilter} loading={loading} error={error} />
@@ -831,7 +831,7 @@ function DashboardWorkspace({ workspace, onFilter, onOpenOrder, onMoveStatus, on
       <MetricCard title="Needs attention" value={`${overdue.length} Overdue`} note={`${openOrders.filter((order) => order.dueDate >= today && order.dueDate <= dateAfterDays(7)).length} due within 7 days`} icon="!" tone="red" onClick={() => setFilter('overdue')} />
       <MetricCard title="Active job orders" value={`${openOrders.length} Active`} note={`${pending} New/Pending · ${inProgress} In Progress`} icon="□" tone="green" onClick={() => setFilter('all')} />
       <MetricCard title="Ready & completed" value={`${ready} Ready`} note={`${ready} Ready for Delivery · ${completedToday} Completed today`} icon="✓" tone="blue" onClick={() => setFilter('Ready for Delivery')} />
-      
+
     </section>
     <section className="surface-card order-workspace">
       <div className="section-heading"><div><p className="eyebrow">DAILY WORKSPACE</p><h2>Order management</h2></div><button className="button button-quiet" onClick={() => onFilter('all')}>Open all orders</button></div>
@@ -1083,6 +1083,7 @@ function PageHeader({ eyebrow, title, subtitle, action }) {
 
 function CustomerPage({ workspace }) {
   const [customerFilter, setCustomerFilter] = useState('All')
+  const [customerSearch, setCustomerSearch] = useState('')
   const [selectedCustomerId, setSelectedCustomerId] = useState('')
   const statusFor = (customer) => {
     const orders = workspace.orders.filter((order) => order.customerId === customer.id && !order.isDraft)
@@ -1090,7 +1091,13 @@ function CustomerPage({ workspace }) {
     if (orders.some((order) => !['Completed', 'Cancelled'].includes(order.status))) return 'Active'
     return 'Done'
   }
-  const visibleCustomers = workspace.customers.filter((customer) => customerFilter === 'All' || statusFor(customer) === customerFilter)
+  const searchTerm = customerSearch.trim().toLowerCase()
+  const visibleCustomers = workspace.customers
+    .filter((customer) => customerFilter === 'All' || statusFor(customer) === customerFilter)
+    .filter((customer) => !searchTerm
+      || String(customer.name || '').toLowerCase().includes(searchTerm)
+      || String(customer.email || '').toLowerCase().includes(searchTerm)
+      || String(customer.phone || '').toLowerCase().includes(searchTerm))
   const totals = ['All', 'Active', 'Pending', 'Done'].map((status) => [
     status,
     status === 'All' ? workspace.customers.length : workspace.customers.filter((customer) => statusFor(customer) === status).length,
@@ -1111,6 +1118,7 @@ function CustomerPage({ workspace }) {
   return <div className="content-page">
     <PageHeader eyebrow="RELATIONSHIPS" title="Customers" subtitle="Manage customer contacts and their job-order status." action={<span className="count-chip">{workspace.customers.length} customers</span>} />
     <div className="customer-filter-bar" role="tablist" aria-label="Customer status filters">{totals.map(([status, total]) => <button key={status} className={customerFilter === status ? 'is-active' : ''} type="button" role="tab" aria-selected={customerFilter === status} onClick={() => setCustomerFilter(status)}>{status}<b>{total}</b></button>)}</div>
+    <label className="customer-search-inline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg><input type="search" placeholder="Search…" value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} /></label>
     <div className={`customer-grid customer-profile-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>{visibleCustomers.map((customer) => {
       const customerOrders = workspace.orders.filter((order) => order.customerId === customer.id && !order.isDraft)
       const status = statusFor(customer)
@@ -1120,7 +1128,7 @@ function CustomerPage({ workspace }) {
         <div className="customer-card-foot"><span>{customerOrders.length} orders</span><b>{formatMoney(customerOrders.reduce((sum, order) => sum + Number(order.total || 0), 0))}</b></div>
         <button className="button button-small customer-card-open staff-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
       </article>
-    })}{!visibleCustomers.length && <EmptyState title={`No ${customerFilter.toLowerCase()} customers`} message="Try another customer status." />}</div>
+    })}{!visibleCustomers.length && <EmptyState title={searchTerm ? 'No customers match your search' : `No ${customerFilter.toLowerCase()} customers`} message={searchTerm ? 'Try a different name, email, or phone number.' : 'Try another customer status.'} />}</div>
   </div>
 }
 
@@ -1403,7 +1411,7 @@ export function StaffPage({ workspace, role = 'secretary' }) {
             <span><b>{workload.completedToday}</b><small>Served today</small></span>
             <span className={workload.needsRedo ? 'is-alert' : ''}><b>{workload.needsRedo}</b><small>Redo</small></span>
           </div>
-          <p className="staff-card-activity">{workload.openDepartmentJobs} open department {workload.openDepartmentJobs === 1 ? 'job' : 'jobs'} · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
+          <p className="staff-card-activity" title={`${workload.openDepartmentJobs} open department ${workload.openDepartmentJobs === 1 ? 'job' : 'jobs'} · ${person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}`}>{workload.openDepartmentJobs} open department {workload.openDepartmentJobs === 1 ? 'job' : 'jobs'} · {person.lastActivity ? `last update ${formatTimeAgo(person.lastActivity, now)}` : 'no recent updates'}</p>
           <button className="button button-small staff-card-open" type="button" onClick={() => setSelectedStaffId(person.id)}>View staff details</button>
         </section>
       })}</div>
@@ -2581,4 +2589,4 @@ export default function Dashboard() {
       <AppAlert message={toast} tone={toast.toLowerCase().includes('failed') || toast.toLowerCase().includes('unable') ? 'error' : 'success'} onClose={() => setToast('')} />
     </div>
   )
-}
+}

@@ -23,8 +23,13 @@ export function useOrdersOverTime(orders, range, today) {
   }, [orders, range, today])
 }
 
+const BREAKDOWN_STATUSES = ['New', 'Pending', 'In Progress', 'Ready for Delivery', 'Served', 'Cancelled']
+
 export function useStatusBreakdown(orders) {
-  return useMemo(() => STATUSES.map((status) => ({ status, value: visible(orders).filter((order) => (order.status === 'Finished' ? 'Completed' : order.status || 'New') === status).length })), [orders])
+  return useMemo(() => BREAKDOWN_STATUSES.map((status) => {
+    const dbStatus = status === 'Served' ? 'Completed' : status
+    return { status, value: visible(orders).filter((order) => (order.status === 'Finished' ? 'Completed' : order.status || 'New') === dbStatus).length }
+  }), [orders])
 }
 
 export function useDeposits(orders, months, today) {

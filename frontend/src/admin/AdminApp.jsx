@@ -689,13 +689,15 @@ export default function AdminApp() {
         ? 'Secretary account permanently deleted. Job Orders were kept and unassigned; linked account history was removed.'
         : action === 'reset_password'
           ? 'Password reset successfully.'
-          : extra.isActive === true
-            ? result.needsDepartment
-              ? 'Account activated. Assign a department before the staff member can receive production work.'
-              : 'Account activated. The user can sign in again.'
-            : account.role === 'staff'
-              ? 'Staff account deactivated. Department responsibilities were released.'
-              : 'Account status updated.')
+          : action === 'set_user_resigned'
+            ? `${account.displayName || account.email} has been marked as resigned and can no longer sign in.`
+            : extra.isActive === true
+              ? result.needsDepartment
+                ? 'Account activated. Assign a department before the staff member can receive production work.'
+                : 'Account activated. The user can sign in again.'
+              : account.role === 'staff'
+                ? 'Staff account deactivated. Department responsibilities were released.'
+                : 'Account status updated.')
       setNoticeType('success')
       setConfirmAction(null)
       await refresh()
@@ -886,17 +888,18 @@ export default function AdminApp() {
                         <td>{account.email}</td>
                         <td><span className={`role-pill ${account.role}`}>{account.role}</span></td>
                         <td>{account.role === 'staff' ? (account.departments.join(', ') || 'None') : '—'}</td>
-                        <td><span className={`status-pill ${account.accountStatus}`}>{account.accountStatus === 'active' ? 'Active' : account.accountStatus === 'resigned' ? 'Resigned' : 'Inactive'}</span></td>
+                        <td><span className={`status-pill ${account.accountStatus}`}>{account.accountStatus === 'active' ? 'Active' : account.accountStatus === 'resigned' ? 'Resigned' : account.accountStatus === 'locked' ? 'Locked' : 'Inactive'}</span></td>
                         <td>{account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—'}</td>
                         <td><div className="admin-actions">
                           <details className={`admin-action-menu ${index >= filteredAccounts.length - 2 ? 'menu-up' : ''}`}>
                             <summary className="admin-action-trigger">Actions<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
                             <div className="admin-action-menu-list">
                               <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); openEdit(account) }}><UserActionIcon name="edit" />Edit</button>
-                              {account.role === 'staff' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void runAction('set_user_active', account, { isActive: false }) }}><UserActionIcon name="inactive" />Deactivate account</button>}
+                              {account.accountStatus === 'active' && account.role !== 'admin' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'inactive', account }) }}><UserActionIcon name="inactive" />Mark inactive</button>}
+                              {account.accountStatus === 'active' && account.role !== 'admin' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'resign', account }) }}><UserActionIcon name="inactive" />Resign</button>}
                               {account.role === 'secretary' && account.accountStatus === 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openSecretaryHandover(account) }}><UserActionIcon name="inactive" />Resign &amp; hand over</button>}
                               {account.accountStatus !== 'active' && account.role === 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); void openReactivation(account) }}><UserActionIcon name="active" />Reactivate staff</button>}
-                              {account.accountStatus !== 'active' && account.role !== 'staff' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'active', account }) }}><UserActionIcon name="active" />Activate account</button>}
+                              {account.accountStatus !== 'active' && account.role !== 'staff' && account.role !== 'admin' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'active', account }) }}><UserActionIcon name="active" />Activate account</button>}
                               {account.role !== 'admin' && <button type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'reset', account }) }}><UserActionIcon name="reset" />Reset password</button>}
                               {account.role === 'secretary' && account.accountStatus !== 'active' && <button className="danger" type="button" onClick={(event) => { event.currentTarget.closest('details')?.removeAttribute('open'); setConfirmAction({ kind: 'delete', account }) }}><UserActionIcon name="delete" />Delete permanently</button>}
                             </div>
@@ -948,7 +951,7 @@ export default function AdminApp() {
                 {modal === 'create' && <label><span>Role</span><select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option>Secretary</option><option>Staff</option></select></label>}
                 {modal === 'edit' && editing?.role !== 'admin' && <label><span>Role</span><select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option>Secretary</option><option>Staff</option></select></label>}
                 {modal === 'edit' && editing?.role === 'admin' && <label><span>Role</span><input value="Admin" disabled /></label>}
-                {editing && <label className="account-status-field"><span>Account status</span><input value={editing.accountStatus === 'active' ? 'Active' : editing.accountStatus === 'resigned' ? 'Resigned' : 'Inactive'} disabled /></label>}
+                {editing && <label className="account-status-field"><span>Account status</span><input value={editing.accountStatus === 'active' ? 'Active' : editing.accountStatus === 'resigned' ? 'Resigned' : editing.accountStatus === 'locked' ? 'Locked' : 'Inactive'} disabled /></label>}
               </div>
               {form.role === 'Staff' && (
                 <fieldset className="department-field" aria-describedby={errors.departments ? 'staff-department-error' : 'staff-department-help'}>
@@ -1076,23 +1079,33 @@ export default function AdminApp() {
 
       {confirmAction && (
         <div className="modal-backdrop"><div className="confirm-modal" role="alertdialog" aria-modal="true">
-          <h2>{confirmAction.kind === 'reset' ? 'Reset password?' : confirmAction.kind === 'delete' ? 'Permanently delete account?' : 'Activate account?'}</h2>
+          <h2>{confirmAction.kind === 'reset' ? 'Reset password?' : confirmAction.kind === 'delete' ? 'Permanently delete account?' : confirmAction.kind === 'inactive' ? 'Mark account inactive?' : confirmAction.kind === 'resign' ? 'Resign account?' : 'Activate account?'}</h2>
           {confirmAction.kind === 'reset' ? (
             <label className="reset-password"><span>New password</span><div className="admin-password-input"><input type={isResetPasswordVisible ? 'text' : 'password'} id="reset-password-input" minLength="8" /><button className="admin-visibility-toggle" type="button" aria-label={isResetPasswordVisible ? 'Hide password' : 'Show password'} aria-pressed={isResetPasswordVisible} onClick={() => setIsResetPasswordVisible((visible) => !visible)}>{isResetPasswordVisible ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 5.1A10.8 10.8 0 0 1 12 4.9c5.2 0 8.7 4.4 9.7 6.1a2 2 0 0 1 0 2c-.4.7-1.2 1.8-2.3 2.8M6.6 6.6C4.1 8.2 2.7 10.7 2.3 11.4a2 2 0 0 0 0 2C3.3 15 6.8 19.1 12 19.1c1.3 0 2.4-.2 3.4-.6" /></svg> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.3 12.4a2 2 0 0 1 0-.8C3.3 10 6.8 4.9 12 4.9s8.7 5.1 9.7 6.7a2 2 0 0 1 0 .8c-1 1.6-4.5 6.7-9.7 6.7S3.3 14 2.3 12.4Z" /><circle cx="12" cy="12" r="3" /></svg>}</button></div></label>
           ) : confirmAction.kind === 'delete' ? (
             <p>
               Permanently delete {confirmAction.account.displayName || confirmAction.account.email}? Completed and cancelled Job Orders will remain but lose this Secretary assignment. Linked assignment and handover history will be removed. Active Job Orders must be handed over first; shared workspace ownership will move to the signed-in administrator if needed.
             </p>
+          ) : confirmAction.kind === 'inactive' ? (
+            <p>{confirmAction.account.displayName || confirmAction.account.email} will be marked <strong>Inactive</strong>. They will not be able to sign in. Active Job Orders and department steps are not automatically transferred — handle those separately if needed. You can reactivate this account later.</p>
+          ) : confirmAction.kind === 'resign' ? (
+            <p>{confirmAction.account.displayName || confirmAction.account.email} will be marked <strong>Resigned</strong>. Their account will be permanently deactivated and they cannot sign in. For secretaries with active Job Orders, use <em>Resign &amp; hand over</em> instead to transfer orders first.</p>
           ) : <p>{confirmAction.account.email} will be activated and can sign in again. Staff members keep their existing department assignments.</p>}
-          <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={confirmAction.kind === 'delete' ? 'discard-confirm-danger' : 'admin-primary'} disabled={saving} onClick={() => {
+          <div className="modal-actions"><button type="button" className="admin-secondary" disabled={saving} onClick={() => setConfirmAction(null)}>Cancel</button><button type="button" className={['delete', 'inactive', 'resign'].includes(confirmAction.kind) ? 'discard-confirm-danger' : 'admin-primary'} disabled={saving} onClick={() => {
             if (confirmAction.kind === 'reset') {
               const password = document.getElementById('reset-password-input')?.value || ''
               if (password.length < 8) { setNoticeType('error'); setNotice('Password must be at least 8 characters.'); return }
               runAction('reset_password', confirmAction.account, { password })
             } else if (confirmAction.kind === 'delete') {
               runAction('delete_user', confirmAction.account)
-            } else runAction('set_user_active', confirmAction.account, { isActive: true })
-          }}>{confirmAction.kind === 'reset' ? 'Reset password' : confirmAction.kind === 'delete' ? 'Delete permanently' : 'Activate account'}</button></div>
+            } else if (confirmAction.kind === 'inactive') {
+              runAction('set_user_active', confirmAction.account, { isActive: false })
+            } else if (confirmAction.kind === 'resign') {
+              runAction('set_user_resigned', confirmAction.account)
+            } else {
+              runAction('set_user_active', confirmAction.account, { isActive: true })
+            }
+          }}>{confirmAction.kind === 'reset' ? 'Reset password' : confirmAction.kind === 'delete' ? 'Delete permanently' : confirmAction.kind === 'inactive' ? 'Mark inactive' : confirmAction.kind === 'resign' ? 'Confirm resign' : 'Activate account'}</button></div>
         </div></div>
       )}
     </div>

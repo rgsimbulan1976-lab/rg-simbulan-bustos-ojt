@@ -371,19 +371,21 @@ Deno.serve(async (request) => {
           note: step.note || '',
         }
       })
-      return json({ success: true, preview: {
-        previousStaff: { id: sourceResult.data.user_id, name: sourceResult.data.display_name || sourceResult.data.email },
-        departments: [...new Set((departmentsResult.data || []).map((row) => row.departments?.name).filter(Boolean))],
-        pendingCount: steps.filter((step) => step.status === 'Pending').length,
-        inProgressCount: steps.filter((step) => step.status === 'In Progress').length,
-        needsRedoCount: (redoResult.data || []).length,
-        completedExcludedCount: (completedResult.data || []).length,
-        steps,
-        replacements: (profilesResult.data || []).filter((profile) => activeStaffIds.has(profile.user_id)).map((profile) => ({
-          id: profile.user_id,
-          name: profile.display_name || profile.email,
-        })),
-      } })
+      return json({
+        success: true, preview: {
+          previousStaff: { id: sourceResult.data.user_id, name: sourceResult.data.display_name || sourceResult.data.email },
+          departments: [...new Set((departmentsResult.data || []).map((row) => row.departments?.name).filter(Boolean))],
+          pendingCount: steps.filter((step) => step.status === 'Pending').length,
+          inProgressCount: steps.filter((step) => step.status === 'In Progress').length,
+          needsRedoCount: (redoResult.data || []).length,
+          completedExcludedCount: (completedResult.data || []).length,
+          steps,
+          replacements: (profilesResult.data || []).filter((profile) => activeStaffIds.has(profile.user_id)).map((profile) => ({
+            id: profile.user_id,
+            name: profile.display_name || profile.email,
+          })),
+        }
+      })
     }
 
     if (action === 'handover_staff') {
@@ -417,20 +419,22 @@ Deno.serve(async (request) => {
       if (!sourceResult.data || sourceResult.data.role !== 'secretary' || sourceResult.data.account_status !== 'active') {
         return json({ success: false, error: 'This secretary account is no longer active.' }, 400)
       }
-      return json({ success: true, preview: {
-        previousSecretary: { id: sourceResult.data.user_id, name: sourceResult.data.display_name || sourceResult.data.email },
-        activeOrders: (activeOrdersResult.data || []).map((order) => ({
-          number: order.job_order_number,
-          customer: order.customer_name || 'Customer not set',
-          department: order.current_department || 'Unassigned',
-          status: order.status,
-        })),
-        completedExcludedCount: (completedOrdersResult.data || []).length,
-        replacements: (replacementsResult.data || []).map((secretary) => ({
-          id: secretary.user_id,
-          name: secretary.display_name || secretary.email,
-        })),
-      } })
+      return json({
+        success: true, preview: {
+          previousSecretary: { id: sourceResult.data.user_id, name: sourceResult.data.display_name || sourceResult.data.email },
+          activeOrders: (activeOrdersResult.data || []).map((order) => ({
+            number: order.job_order_number,
+            customer: order.customer_name || 'Customer not set',
+            department: order.current_department || 'Unassigned',
+            status: order.status,
+          })),
+          completedExcludedCount: (completedOrdersResult.data || []).length,
+          replacements: (replacementsResult.data || []).map((secretary) => ({
+            id: secretary.user_id,
+            name: secretary.display_name || secretary.email,
+          })),
+        }
+      })
     }
 
     if (action === 'handover_secretary') {
@@ -477,19 +481,21 @@ Deno.serve(async (request) => {
         .filter((row: { staff_id: string }) => row.staff_id !== userId)
         .map((row: { department_id: string }) => row.department_id))
 
-      return json({ success: true, preview: {
-        previousStaff: {
-          id: accountResult.data.user_id,
-          name: accountResult.data.display_name || accountResult.data.email,
-        },
-        departments: (departmentsResult.data || []).map((department: { id: string; name: string }) => ({
-          id: department.id,
-          name: department.name,
-          previous: departmentIds.includes(department.id),
-          occupied: occupiedDepartmentIds.has(department.id),
-        })),
-        previousDepartmentIds: departmentIds,
-      } })
+      return json({
+        success: true, preview: {
+          previousStaff: {
+            id: accountResult.data.user_id,
+            name: accountResult.data.display_name || accountResult.data.email,
+          },
+          departments: (departmentsResult.data || []).map((department: { id: string; name: string }) => ({
+            id: department.id,
+            name: department.name,
+            previous: departmentIds.includes(department.id),
+            occupied: occupiedDepartmentIds.has(department.id),
+          })),
+          previousDepartmentIds: departmentIds,
+        }
+      })
     }
 
     if (action === 'reactivate_staff') {
@@ -565,6 +571,36 @@ Deno.serve(async (request) => {
       }
 
       return json({ success: true, cleanup })
+    }
+
+    if (action === 'set_user_resigned') {
+      const userId = String(body.userId || '')
+      if (!userId) return json({ success: false, error: 'Account is required.' }, 400)
+      if (userId === caller.id) return json({ success: false, error: 'You cannot resign your own account.' }, 400)
+      const { data: existing } = await admin.auth.admin.getUserById(userId)
+      if (!existing?.user) return json({ success: false, error: 'Account not found.' }, 404)
+      const role = existing.user.app_metadata?.role
+      if (!['secretary', 'staff'].includes(role)) return json({ success: false, error: 'Only Secretary and Staff accounts can be resigned.' }, 400)
+      // Release staff department assignments on resign
+      if (role === 'staff') {
+        await admin.rpc('admin_set_staff_departments', {
+          p_staff_id: userId,
+          p_department_ids: [],
+          p_admin_id: caller.id,
+          p_reason: 'Staff account resigned',
+        })
+        await admin.from('staff_profiles').update({ is_active: false }).eq('user_id', userId)
+      }
+      const { error: accountError } = await admin.from('app_accounts').update({
+        is_active: false,
+        account_status: 'resigned',
+        status_changed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq('user_id', userId)
+      if (accountError) throw accountError
+      const { error: authError } = await admin.auth.admin.updateUserById(userId, { ban_duration: '876000h' })
+      if (authError) throw authError
+      return json({ success: true })
     }
 
     return json({ success: false, error: 'Unknown action.' }, 400)

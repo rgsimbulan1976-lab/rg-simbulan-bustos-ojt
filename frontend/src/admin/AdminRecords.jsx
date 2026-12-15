@@ -60,6 +60,7 @@ function customerStatusFor(orders) {
 
 function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
   const [customerFilter, setCustomerFilter] = useState('All')
+  const [customerSearch, setCustomerSearch] = useState('')
   const [selectedCustomerId, setSelectedCustomerId] = useState('')
   const selectedCustomer = workspace.customers.find((customer) => customer.id === selectedCustomerId)
 
@@ -80,8 +81,13 @@ function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
     status,
     status === 'All' ? workspace.customers.length : workspace.customers.filter((customer) => customerStatusFor(customerOrdersFor(workspace, customer)) === status).length,
   ])
+  const searchTerm = customerSearch.trim().toLowerCase()
   const visibleCustomers = workspace.customers
     .filter((customer) => customerFilter === 'All' || customerStatusFor(customerOrdersFor(workspace, customer)) === customerFilter)
+    .filter((customer) => !searchTerm
+      || String(customer.name || '').toLowerCase().includes(searchTerm)
+      || String(customer.email || '').toLowerCase().includes(searchTerm)
+      || String(customer.phone || '').toLowerCase().includes(searchTerm))
     .sort((left, right) => String(left.name || '').localeCompare(String(right.name || '')))
 
   return <div className="content-page admin-customer-page">
@@ -90,6 +96,7 @@ function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
       <span className="count-chip">{workspace.customers.length} customers</span>
     </header>
     <div className="customer-filter-bar" role="tablist" aria-label="Customer status filters">{totals.map(([status, total]) => <button key={status} className={customerFilter === status ? 'is-active' : ''} type="button" role="tab" aria-selected={customerFilter === status} onClick={() => setCustomerFilter(status)}>{status}<b>{total}</b></button>)}</div>
+    <label className="customer-search-inline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg><input type="search" placeholder="Search…" value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} /></label>
     <div className={`customer-grid customer-profile-grid ${visibleCustomers.length ? '' : 'customer-grid-empty'}`}>
       {visibleCustomers.map((customer) => {
         const orders = customerOrdersFor(workspace, customer)
@@ -104,7 +111,7 @@ function AdminCustomersPage({ workspace, onEditCustomer, onViewOrder }) {
           <button className="button button-small customer-card-open staff-card-open" type="button" onClick={() => setSelectedCustomerId(customer.id)}>View customer</button>
         </article>
       })}
-      {!visibleCustomers.length && <div className="admin-empty"><strong>No {customerFilter.toLowerCase()} customers</strong><span>Try another customer status.</span></div>}
+      {!visibleCustomers.length && <div className="admin-empty"><strong>{searchTerm ? 'No customers match your search' : `No ${customerFilter.toLowerCase()} customers`}</strong><span>{searchTerm ? 'Try a different name, email, or phone number.' : 'Try another customer status.'}</span></div>}
     </div>
   </div>
 }
