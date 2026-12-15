@@ -929,6 +929,51 @@
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.admin-shell .admin-metrics button.admin-metric-card {
+  position: relative;
+  display: grid;
+  min-height: 114px;
+  align-content: start;
+  gap: 6px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  animation: none;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent, #2563b5);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:focus-visible {
+  outline: 2px solid var(--accent, #2563b5);
+  outline-offset: 2px;
+}
+
+.admin-shell .admin-metric-arrow {
+  position: absolute;
+  bottom: 14px;
+  right: 16px;
+  font-size: 0.75rem;
+  opacity: 0;
+  color: var(--accent, #2563b5);
+  transition: opacity 0.15s ease;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:hover .admin-metric-arrow {
+  opacity: 1;
+}
+
 .admin-shell .admin-metrics article:hover {
   transform: translateY(-1px);
   border-color: var(--line-strong);
@@ -959,7 +1004,45 @@
   background: var(--danger);
 }
 
+/* Clickable admin-metric-card button — same accent borders */
+.admin-shell .admin-metrics button.admin-metric-card::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  content: "";
+  background: var(--green);
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(2)::before {
+  background: #d49b35;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(3)::before {
+  background: #2563b5;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(4)::before {
+  background: var(--danger);
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(2) .admin-metric-icon {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(3) .admin-metric-icon {
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.admin-shell .admin-metrics button.admin-metric-card:nth-child(4) .admin-metric-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .admin-shell .admin-metric-icon {
+  position: absolute;
   top: 16px;
   right: 16px;
   left: auto;
@@ -993,6 +1076,33 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card>span:not(.admin-metric-icon):not(.admin-metric-arrow) {
+  padding-right: 44px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card>strong {
+  color: var(--text);
+  font-size: 1.75rem;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card>strong span {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.admin-shell .admin-metrics button.admin-metric-card>small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 .admin-shell .admin-metrics article>strong {

@@ -357,7 +357,6 @@ const STAFF_NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'orders', label: 'Job Orders', icon: 'orders' },
   { id: 'schedule', label: 'Schedule', icon: 'schedule' },
-  { id: 'notifications', label: 'Notifications', icon: 'notifications' },
   { id: 'queue', label: 'My Queue', icon: 'queue' },
   { id: 'reports', label: 'Reports', icon: 'reports' },
 ]
@@ -546,6 +545,18 @@ function StaffApp() {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
     localStorage.setItem('rgSimbulanTheme', darkMode ? 'dark' : 'light')
   }, [darkMode])
+
+  useEffect(() => {
+    if (!profileOpen && !notificationOpen) return undefined
+    const handler = (event) => {
+      if (!event.target.closest('.popover-anchor')) {
+        setProfileOpen(false)
+        setNotificationOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handler)
+    return () => document.removeEventListener('pointerdown', handler)
+  }, [profileOpen, notificationOpen])
 
   useEffect(() => {
     sessionStorage.setItem(STAFF_PAGE_KEY, activePage)
@@ -1225,22 +1236,26 @@ function StaffApp() {
 
                         <section className="kpi-strip" aria-label="Staff workflow summary">
                           <div className="overview-metrics">
-                            <article className="metric-card">
+                            <button className="metric-card" type="button" onClick={() => setActivePage('orders')}>
                               <span className="metric-icon"><StaffIcon name="orders" /></span>
                               <span className="metric-copy"><span>Assigned orders</span><strong>{dashboardCounts.assignedOrders}</strong><small>Assigned to your staff account</small></span>
-                            </article>
-                            <article className="metric-card">
+                              <span className="metric-arrow" aria-hidden="true">↗</span>
+                            </button>
+                            <button className="metric-card metric-card-blue" type="button" onClick={() => { setActivePage('queue'); setQueueStatusFilter('active') }}>
                               <span className="metric-icon metric-blue"><StaffIcon name="active" /></span>
                               <span className="metric-copy"><span>Active steps</span><strong>{dashboardCounts.activeSteps}</strong><small>Pending, active, or redo</small></span>
-                            </article>
-                            <article className="metric-card">
+                              <span className="metric-arrow" aria-hidden="true">↗</span>
+                            </button>
+                            <button className="metric-card" type="button" onClick={() => openQueueFilter('completed')}>
                               <span className="metric-icon"><StaffIcon name="completed" /></span>
                               <span className="metric-copy"><span>Steps completed today</span><strong>{dashboardCounts.completedToday}</strong><small>Your assigned work</small></span>
-                            </article>
-                            <article className="metric-card">
+                              <span className="metric-arrow" aria-hidden="true">↗</span>
+                            </button>
+                            <button className="metric-card metric-card-amber" type="button" onClick={() => openQueueFilter('overdue')}>
                               <span className="metric-icon metric-amber"><StaffIcon name="due" /></span>
                               <span className="metric-copy"><span>Due today / overdue</span><strong>{dashboardCounts.dueToday} / {dashboardCounts.overdue}</strong><small>Open assigned steps</small></span>
-                            </article>
+                              <span className="metric-arrow" aria-hidden="true">↗</span>
+                            </button>
                           </div>
                         </section>
 

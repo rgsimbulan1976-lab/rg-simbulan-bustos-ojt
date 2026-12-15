@@ -235,6 +235,18 @@ export default function AdminApp() {
   }, [darkMode])
 
   useEffect(() => {
+    if (!profileOpen && !notificationOpen) return undefined
+    const handler = (event) => {
+      if (!event.target.closest('.popover-anchor')) {
+        setProfileOpen(false)
+        setNotificationOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handler)
+    return () => document.removeEventListener('pointerdown', handler)
+  }, [profileOpen, notificationOpen])
+
+  useEffect(() => {
     if (!authReady || !adminUserId) return undefined
     let active = true
 
@@ -727,13 +739,12 @@ export default function AdminApp() {
             ['Dashboard', 'dashboard'],
             ['User Management', 'users'],
             ['Job Orders', 'orders'],
-            ['Notifications', 'notifications'],
             ['Customers', 'customers'],
             ['Reports', 'reports'],
             ['Staff / Assignments', 'users'],
           ].map(([label, icon]) => (
             <button type="button" key={label} className={`nav-link ${page === label ? 'nav-active' : ''}`} onClick={() => { setPage(label); setMobileNavOpen(false) }}>
-              <Icon name={icon} /><span>{label}</span>{label === 'Notifications' && unreadAdminNotifications.length > 0 && <b>{Math.min(unreadAdminNotifications.length, 99)}</b>}
+              <Icon name={icon} /><span>{label}</span>
             </button>
           ))}
         </nav>

@@ -42,10 +42,9 @@ const NAV_ITEMS = [
   ['Customers', <svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.25" /><path d="M5 20v-1a7 7 0 0 1 14 0v1z" /></svg>],
   ['Schedule / Calendar', <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01" /></svg>],
   ['Staff / Assignments', <svg viewBox="0 0 24 24"><circle cx="8.5" cy="8" r="2.75" /><circle cx="16.5" cy="9" r="2.25" /><path d="M3.5 19v-1a5 5 0 0 1 10 0v1zM14.5 14a4.5 4.5 0 0 1 6 4v1h-5" /></svg>],
-  ['Notifications', <svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>],
   ['Reports', <svg viewBox="0 0 24 24"><path d="M4 20V4M4 20h17M8 16v-4h3v4M14 16V8h3v8M20 16V5" /></svg>],
 ]
-const SECRETARY_PAGES = [...NAV_ITEMS.map(([label]) => label).filter((label) => label !== 'Create Order'), 'Settings']
+const SECRETARY_PAGES = [...NAV_ITEMS.map(([label]) => label).filter((label) => label !== 'Create Order'), 'Settings', 'Notifications']
 const PIPELINE = ['New', 'Pending', 'Confirmed', 'In Progress', 'Quality Check', 'Ready for Delivery', 'Completed']
 const JOB_ORDER_FILTER_STATUSES = ORDER_STATUSES.filter((status) => !['New', 'Confirmed', 'Quality Check', 'On Hold'].includes(status))
 const PAYMENT_METHODS = ['Cash', 'Bank transfer', 'GCash', 'Card', 'Cheque']
@@ -336,7 +335,7 @@ function Avatar({ name, color = 'green' }) {
 
 function getRouteStatus(order, steps = []) {
   if (!steps.length) return order.status || 'Pending'
-  if (steps.every((step) => step.status === 'Completed')) return 'Ready for Delivery'
+  if (steps.every((step) => step.status === 'Completed')) return 'Completed'
   const hasAcceptedStep = steps.some((step) => step.assigned_staff_id || step.started_by || step.completed_by || !['Pending', 'Locked'].includes(step.status))
   return hasAcceptedStep ? 'In Progress' : 'Pending'
 }
@@ -520,7 +519,7 @@ function DepartmentProgressView({ form, orderId, role }) {
       }
 
       return <article className={`department-progress-card ${completed ? 'is-completed' : isCurrent ? 'is-current' : ''} ${step?.status === 'Needs Redo' ? 'is-redo' : ''}`} key={department}>
-        <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : index + 1}</span>
+        <span className="department-progress-check" aria-hidden="true">{completed ? '✓' : '●'}</span>
         <div>
           <strong>{department}</strong>
           <div className="department-progress-meta">
@@ -2262,6 +2261,17 @@ export default function Dashboard() {
   useEffect(() => {
     sessionStorage.setItem(SECRETARY_PAGE_KEY, page)
   }, [page])
+  useEffect(() => {
+    if (!profileOpen && !notificationOpen) return undefined
+    const handler = (event) => {
+      if (!event.target.closest('.popover-anchor') && !event.target.closest('.sidebar-user')) {
+        setProfileOpen(false)
+        setNotificationOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handler)
+    return () => document.removeEventListener('pointerdown', handler)
+  }, [profileOpen, notificationOpen])
   useEffect(() => {
     if (!cloudEnabled() || !supabase) return undefined
     let active = true

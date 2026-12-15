@@ -198,18 +198,18 @@ function OverviewIcon({ name }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }
 
-function AdminOverview({ workspace, accounts, loading = false, error = '' }) {
+function AdminOverview({ workspace, accounts, loading = false, error = '', onNavigate, onStatus }) {
   const orders = workspace.orders.filter((order) => !order.isDraft)
   const openOrders = orders.filter((order) => !['Completed', 'Cancelled'].includes(order.status))
   const overdueOrders = openOrders.filter((order) => order.dueDate && order.dueDate < todayISO()).length
   const activeStaff = accounts.filter((account) => account.role === 'staff' && account.isActive).length
   const metrics = [
-    ['orders', 'Job orders', orders.length, `${openOrders.length} open orders`],
-    ['attention', 'Needs attention', overdueOrders, 'Overdue job orders'],
-    ['customers', 'Customers', workspace.customers.length, 'Customer records'],
-    ['team', 'Team', <>{activeStaff}<span> / {accounts.length}</span></>, 'Active staff / total accounts'],
+    ['orders', 'Job orders', orders.length, `${openOrders.length} open orders`, () => onNavigate?.('Job Orders')],
+    ['attention', 'Needs attention', overdueOrders, 'Overdue job orders', () => { onStatus?.('Overdue'); onNavigate?.('Job Orders') }],
+    ['customers', 'Customers', workspace.customers.length, 'Customer records', () => onNavigate?.('Customers')],
+    ['team', 'Team', <>{activeStaff}<span> / {accounts.length}</span></>, 'Active staff / total accounts', () => onNavigate?.('Staff / Assignments')],
   ]
-  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note]) => <article key={icon}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? '—' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}</article>)}</section>
+  return <section className="admin-metrics" aria-label="System overview">{metrics.map(([icon, label, value, note, onClick]) => <button key={icon} className="admin-metric-card" type="button" onClick={onClick}><span className="admin-metric-icon"><OverviewIcon name={icon} /></span><span>{label}</span>{loading ? <Skeleton /> : <><strong>{error ? '—' : value}</strong><small>{error ? 'Unable to load summary' : note}</small></>}<span className="admin-metric-arrow" aria-hidden="true">↗</span></button>)}</section>
 }
 
 function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
@@ -218,7 +218,7 @@ function AdminDashboard({ workspace, accounts, onNavigate, onStatus }) {
 
   return (
     <div className="dashboard-page-balanced admin-dashboard">
-      <AdminOverview workspace={workspace} accounts={accounts} />
+      <AdminOverview workspace={workspace} accounts={accounts} onNavigate={onNavigate} onStatus={onStatus} />
       <DashboardAnalytics orders={orders} onStatus={onStatus} />
 
       <section className="admin-dashboard-bottom">
