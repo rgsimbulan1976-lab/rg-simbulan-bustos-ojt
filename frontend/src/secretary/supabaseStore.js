@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { getUserAppRole } from '../lib/appRole'
+import { pushJoToIvmsc } from '../lib/ivmscIntegration'
 
 const WORKSPACE_TABLE = 'app_workspaces'
 const PROOF_BUCKET = 'department-proofs'
@@ -72,7 +73,7 @@ export async function saveCloudWorkspace(workspace) {
   const ownerId = await getSharedWorkspaceOwnerId()
 
   const previousSave = workspaceSaveQueues.get(ownerId) || Promise.resolve()
-  const currentSave = previousSave.catch(() => {}).then(async () => {
+  const currentSave = previousSave.catch(() => { }).then(async () => {
     const { error } = await supabase
       .rpc('save_shared_workspace', { p_workspace: workspace })
     if (error) {
@@ -80,6 +81,16 @@ export async function saveCloudWorkspace(workspace) {
       const detail = [error.message, error.details, error.hint].filter(Boolean).join(' ')
       throw new Error(detail || 'Unable to save the shared workspace.')
     }
+
+    // Push every non-draft JO to IVMSC after a successful save.
+    // Fire-and-forget — never throws, never blocks the Secretary's save.
+    const orders = Array.isArray(workspace?.orders) ? workspace.orders : []
+    for (const order of orders) {
+      if (!order.isDraft && order.number && String(order.number).trim()) {
+        void pushJoToIvmsc(order, user)
+      }
+    }
+
     return true
   })
   workspaceSaveQueues.set(ownerId, currentSave)
@@ -91,7 +102,7 @@ export async function saveCloudWorkspace(workspace) {
 }
 
 export async function subscribeToCloudWorkspace(onWorkspace, onError) {
-  if (!supabase) return () => {}
+  if (!supabase) return () => { }
   const ownerId = await getSharedWorkspaceOwnerId()
   // React Strict Mode can briefly mount this subscription twice in development.
   // A unique channel name prevents Supabase from trying to add callbacks to an
@@ -252,7 +263,7 @@ export async function fetchSecretaryOrderStepStates(orderIds) {
 }
 
 export async function subscribeToSecretaryOrderProgress(onChange, onError) {
-  if (!supabase) return () => {}
+  if (!supabase) return () => { }
   const ownerId = await getSharedWorkspaceOwnerId()
   const channel = supabase.channel(`secretary-order-progress-${ownerId}-${crypto.randomUUID()}`)
     .on('postgres_changes', {

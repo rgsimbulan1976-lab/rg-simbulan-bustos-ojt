@@ -2995,3 +2995,29 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Queue table font size increase ─────────────────── */
+.staff-queue-table th {
+  font-size: 0.72rem;
+}
+
+.staff-queue-table td {
+  font-size: 0.84rem;
+}
+
+.staff-queue-table .staff-queue-step-chip {
+  font-size: 0.72rem;
+}
+
+/* ── Pending status — orange-yellow text, no background ─ */
+.staff-step-status-pending {
+  background: #fff8e6;
+  color: #f5a623;
+  font-weight: 700;
+}
+
+/* ── Pending action button — low opacity yellow ──────── */
+.staff-queue-table .staff-queue-open[data-progress="Pending"] {
+  --queue-action-color: #c8920a;
+  opacity: 0.75;
+}

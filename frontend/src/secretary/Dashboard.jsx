@@ -30,6 +30,7 @@ import { getAppAccountStatus, getUserAppRole } from '../lib/appRole'
 import { supabase } from '../lib/supabase'
 import { calculateOrderPricing } from '../shared/orderPricing'
 import { addOrderPayment, getPaymentStatus } from '../shared/paymentStatus'
+import { fetchIvmscStatuses, subscribeToIvmscStatus } from '../lib/ivmscIntegration'
 import BrandLoading from '../shared/BrandLoading'
 import AppAlert from '../shared/AppAlert'
 import './dashboard.css'
@@ -169,7 +170,7 @@ const buildReportData = (orders, staffById, settings) => {
 }
 const blankOrder = (orders, settings) => ({
   id: '',
-  number: '',
+  number: nextOrderNumber(orders, settings?.orderPrefix || 'JO'),
   customerId: '',
   service: '',
   type: 'Custom Furniture',
@@ -348,20 +349,43 @@ function StatusBadge({ order, workflowStatus = order.status }) {
   return <AnalyticsStatusBadge status={statusForClass} label={label} />
 }
 
-function CurrentDepartmentProgress({ order, steps = [] }) {
+function CurrentDepartmentProgress({ order, steps = [], ivmscStatus = null }) {
   const savedDepartments = [...new Set((order.assignedDepartments || []).filter(Boolean))]
+
+  // If GIBO hasn't completed the BOM yet, show "Waiting for BOM"
+  const giboStatus = ivmscStatus?.gibo_status
+  const waitingForBom = !giboStatus || giboStatus === 'pending' || giboStatus === 'bom_in_progress'
+  if (waitingForBom && savedDepartments.length > 0 && !['Completed', 'Cancelled', 'In Progress', 'Quality Check', 'Ready for Delivery'].includes(order.status)) {
+    return <span className="current-department-progress">
+      <span className="muted-label">Waiting for BOM</span>
+      <span className="department-step-dots" aria-label={`Department route: ${savedDepartments.join(', ')}`}>
+        {savedDepartments.map((dept, index) => (
+          <i key={`${dept}-${index}`} className="is-upcoming" title={dept} aria-label={`${dept}: waiting`} tabIndex="0" />
+        ))}
+      </span>
+    </span>
+  }
+
   const orderedLiveSteps = [...steps].sort((left, right) => left.sequence - right.sequence)
   const liveStepByDepartment = new Map(orderedLiveSteps.map((step) => [step.department.trim().toUpperCase(), step]))
+
+  // Build route strictly from savedDepartments — ignore orphaned live steps
+  // from departments that were removed in a subsequent edit.
   const routeDepartments = savedDepartments.length
     ? savedDepartments
     : orderedLiveSteps.map((step) => step.department)
-  const missingLiveDepartments = orderedLiveSteps.filter((step) => !routeDepartments.some((department) => department.trim().toUpperCase() === step.department.trim().toUpperCase()))
-  const liveSteps = [...routeDepartments.map((department) => (
+
+  const liveSteps = routeDepartments.map((department) => (
     liveStepByDepartment.get(department.trim().toUpperCase()) || {
       department,
-      status: (order.completedDepartments || []).includes(department) || order.status === 'Completed' ? 'Completed' : department === order.currentDepartment ? 'In Progress' : 'Pending',
+      status: (order.completedDepartments || []).includes(department) || order.status === 'Completed'
+        ? 'Completed'
+        : department === order.currentDepartment
+          ? 'In Progress'
+          : 'Pending',
     }
-  )), ...missingLiveDepartments]
+  ))
+
   const activeStep = liveSteps.find((step) => !['Completed', 'Locked'].includes(step.status))
   const department = activeStep?.department || order.currentDepartment || liveSteps.at(-1)?.department
   if (!department) return <span className="muted">Not routed</span>
@@ -853,6 +877,23 @@ function OrderOverviewIcon({ type }) {
   return <span className="order-overview-icon" aria-hidden="true"><svg viewBox="0 0 24 24">{icons[type]}</svg></span>
 }
 
+export function IvmscStatusChip({ status }) {
+  if (!status) return null
+  const toneClass = {
+    pending: 'ivmsc-chip--pending',
+    bom_in_progress: 'ivmsc-chip--active',
+    ready_for_secretary: 'ivmsc-chip--ready',
+    sent_to_secretary: 'ivmsc-chip--done',
+  }[status.gibo_status] || 'ivmsc-chip--pending'
+  const label = {
+    pending: 'Awaiting GIBO',
+    bom_in_progress: 'BOM in progress',
+    ready_for_secretary: 'Ready for review',
+    sent_to_secretary: 'Docs ready ✓',
+  }[status.gibo_status] || 'Awaiting GIBO'
+  return <span className={`ivmsc-chip ${toneClass}`} title="IVMSC production status">{label}</span>
+}
+
 export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder, onUpdateOrders, initialSearch = '', showCreateAction = true }) {
   const [query, setQuery] = useState(initialSearch)
   const [statusFilter, setStatusFilter] = useState('All statuses')
@@ -868,6 +909,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
   })
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState([])
+  const [ivmscStatuses, setIvmscStatuses] = useState(new Map())
   const filterMenuRef = useRef(null)
   const pageSize = 10
   const orderIdsKey = JSON.stringify(workspace.orders.map((order) => order.id).filter(Boolean).sort())
@@ -992,6 +1034,27 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
     }
   }, [isFilterMenuOpen])
 
+  // Load IVMSC integration statuses for all non-draft JOs
+  useEffect(() => {
+    const joNumbers = workspace.orders
+      .filter((order) => !order.isDraft && order.number && String(order.number).trim())
+      .map((order) => String(order.number).trim())
+    if (!joNumbers.length) return undefined
+    let active = true
+    fetchIvmscStatuses(joNumbers).then((statusMap) => {
+      if (active) setIvmscStatuses(statusMap)
+    }).catch(() => { })
+    const unsubscribe = subscribeToIvmscStatus(() => {
+      fetchIvmscStatuses(joNumbers).then((statusMap) => {
+        if (active) setIvmscStatuses(statusMap)
+      }).catch(() => { })
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [orderIdsKey])
+
   const openFilterMenu = () => {
     setDraftFilters({ status: statusFilter, payment: paymentFilter, staff: staffFilter, fromDate, toDate, sortBy })
     setIsFilterMenuOpen(true)
@@ -1049,7 +1112,7 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
           {showCreateAction && <button className="button button-primary orders-create-action" type="button" onClick={() => onEditOrder(null)}>＋ Create order</button>}
         </div>
         <div className="table-scroll">
-          <table className="data-table orders-table"><thead><tr><th><input type="checkbox" aria-label="Select all orders on page" checked={pageOrders.length > 0 && pageOrders.every((order) => selected.includes(order.id))} onChange={(event) => setSelected(event.target.checked ? [...new Set([...selected, ...pageOrders.map((order) => order.id)])] : selected.filter((id) => !pageOrders.some((order) => order.id === id)))} /></th><th>Order #</th><th>Customer</th><th>Service / Job</th><th>Created</th><th>Due date</th><th>Current department</th><th>Status</th><th>Payment</th><th>Total</th><th>Actions</th></tr></thead>
+          <table className="data-table orders-table"><thead><tr><th><input type="checkbox" aria-label="Select all orders on page" checked={pageOrders.length > 0 && pageOrders.every((order) => selected.includes(order.id))} onChange={(event) => setSelected(event.target.checked ? [...new Set([...selected, ...pageOrders.map((order) => order.id)])] : selected.filter((id) => !pageOrders.some((order) => order.id === id)))} /></th><th>Order #</th><th>Customer</th><th>Service / Job</th><th>Created</th><th>Due date</th><th>Current department</th><th>Status</th><th>IVMSC</th><th>Payment</th><th>Total</th><th>Actions</th></tr></thead>
             <tbody>{pageOrders.map((order) => {
               const workflowLoaded = workflowState.orderIdsKey === orderIdsKey
               const steps = workflowLoaded ? (stepsByOrderId.get(order.id) || []) : []
@@ -1060,14 +1123,15 @@ export function OrdersPage({ workspace, onOpenOrder, onEditOrder, onCancelOrder,
                 <td>{order.service}</td>
                 <td>{formatDate(order.createdAt)}</td>
                 <td className={isOverdue(order) ? 'text-danger' : ''}>{formatDate(order.dueDate)}</td>
-                <td>{workflowLoaded ? <CurrentDepartmentProgress order={order} steps={steps} /> : <span className="muted">Loading...</span>}</td>
+                <td>{workflowLoaded ? <CurrentDepartmentProgress order={order} steps={steps} ivmscStatus={ivmscStatuses.get(order.number)} /> : <span className="muted">Loading...</span>}</td>
                 <td>{workflowLoaded ? <StatusBadge order={order} workflowStatus={getRouteStatus(order, steps)} /> : <span className="muted">Loading...</span>}</td>
+                <td>{ivmscStatuses.has(order.number) && <IvmscStatusChip status={ivmscStatuses.get(order.number)} />}</td>
                 <td><span className={`payment-pill payment-${order.paymentStatus.toLowerCase()}`}>{order.paymentStatus}</span></td>
                 <td>{formatMoney(order.total)}</td>
                 <td><OrderActionMenu onView={() => onOpenOrder(order)} onEdit={() => onEditOrder(order)} onCancel={() => cancelOrder(order)} canCancel={!['Completed', 'Cancelled'].includes(order.status)} /></td>
               </tr>
             })}
-              {!pageOrders.length && <tr><td colSpan="11"><EmptyState title="No orders match these filters" message="Try clearing some filters or create a new order." /></td></tr>}
+              {!pageOrders.length && <tr><td colSpan="12"><EmptyState title="No orders match these filters" message="Try clearing some filters or create a new order." /></td></tr>}
             </tbody>
           </table>
         </div>

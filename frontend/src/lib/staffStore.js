@@ -624,6 +624,20 @@ export async function fetchStaffStepDetails(stepId) {
     return { ...proof, signedUrl: data.signedUrl }
   }))
 
+  // Fetch BOM materials from jo_ivmsc_status (pushed by GIBO via send-to-secretary)
+  const joNumber = orderResult.data.job_order_number || step.order_number || ''
+  let bomMaterials = []
+  if (joNumber) {
+    const { data: ivmscStatus } = await client
+      .from('jo_ivmsc_status')
+      .select('bom_materials')
+      .eq('jo_number', joNumber)
+      .maybeSingle()
+    if (ivmscStatus && Array.isArray(ivmscStatus.bom_materials)) {
+      bomMaterials = ivmscStatus.bom_materials
+    }
+  }
+
   const rawOrder = orderResult.data.raw_data || {}
   return {
     step: { ...step, department: departmentResult.data },
@@ -647,6 +661,7 @@ export async function fetchStaffStepDetails(stepId) {
       raw_data: undefined,
     },
     items: getStaffOrderItems(Array.isArray(rawOrder.lineItems) ? rawOrder.lineItems : itemResult.data),
+    bomMaterials,
     proofs,
     user: userResult.data.user,
   }

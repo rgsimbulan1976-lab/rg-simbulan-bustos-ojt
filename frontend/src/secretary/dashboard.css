@@ -7841,3 +7841,40 @@ button:disabled {
   opacity: .6;
   cursor: not-allowed;
 }
+
+/* ============================================================
+   IVMSC Integration Status Chip
+   Shown in the Job Orders table IVMSC column.
+   ============================================================ */
+.ivmsc-chip {
+  display: inline-block;
+  padding: .2rem .55rem;
+  border-radius: .4rem;
+  font-size: .75rem;
+  font-weight: 650;
+  white-space: nowrap;
+  letter-spacing: .01em;
+}
+.ivmsc-chip--pending {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.ivmsc-chip--active {
+  background: #eff6ff;
+  color: #2563eb;
+}
+.ivmsc-chip--ready {
+  background: #fef9c3;
+  color: #92400e;
+}
+.ivmsc-chip--done {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* Waiting for BOM label in the current department column */
+.muted-label {
+  color: #94a3b8;
+  font-size: .82rem;
+  font-style: italic;
+}

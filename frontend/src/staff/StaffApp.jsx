@@ -303,7 +303,7 @@ function StaffProfileQueueList({
             <thead>
               <tr>
                 <th scope="col">Job order</th>
-                <th scope="col">Workstation / Step</th>
+                <th scope="col">Workstation</th>
                 <th scope="col">Customer</th>
                 <th scope="col">Product / Service</th>
                 <th scope="col">Due date</th>
@@ -318,8 +318,8 @@ function StaffProfileQueueList({
                 return (
                   <tr key={step.id}>
                     <td data-label="Job order"><strong>{step.order.number || 'Job Order'}</strong></td>
-                    <td data-label="Workstation / Step">
-                      <span className="staff-queue-step-chip">{step.department?.name || 'Department'} · Step {step.sequence}</span>
+                    <td data-label="Workstation">
+                      <span className="staff-queue-step-chip">{step.department?.name || 'Department'}</span>
                       {step.status === 'Needs Redo' && step.reject_reason && <small className="staff-queue-rejection">Secretary feedback: {step.reject_reason}</small>}
                     </td>
                     <td data-label="Customer">{step.order.customerName || 'Customer not specified'}</td>
@@ -329,7 +329,7 @@ function StaffProfileQueueList({
                     <td data-label="Status"><span className={getStepStatusClass(progressStatus)}>{getStepStatusLabel(progressStatus)}</span></td>
                     <td data-label="Action">
                       {step.status === 'Pending' && !step.assigned_staff_id ? (
-                        <button className="button button-small staff-queue-open" data-progress={progressStatus} type="button" disabled={!staffActive || Boolean(acceptingStepId)} onClick={() => onAccept(step.id)}>{acceptingStepId === step.id ? 'Accepting…' : 'Accept Job Order'}</button>
+                        <button className="button button-small staff-queue-open" data-progress={progressStatus} type="button" disabled={!staffActive || Boolean(acceptingStepId)} onClick={() => onAccept(step.id)}>{acceptingStepId === step.id ? 'Accepting…' : 'Start Work'}</button>
                       ) : (
                         <button className="button button-small staff-queue-open" data-progress={progressStatus} type="button" onClick={() => onOpen(step.id)}>
                           {step.status === 'Completed' ? 'View Job Order' : step.paused_at != null ? 'Resume work' : step.status === 'In Progress' ? 'Continue step' : step.status === 'Needs Redo' ? 'Open redo' : 'Open step'}
@@ -421,6 +421,7 @@ function StaffApp() {
   const [actionMessage, setActionMessage] = useState('')
   const [actionPending, setActionPending] = useState(false)
   const [selectedFiles, setSelectedFiles] = useState([])
+  const [confirmStartWorkStepId, setConfirmStartWorkStepId] = useState('')
 
   const loadStaffData = useCallback(async () => {
     try {
@@ -1882,7 +1883,7 @@ function StaffApp() {
                   <section className="form-section">
                     <div className="staff-step-summary">
                       <span className={getStepStatusClass(stepDetails.step.status)}>{getStepStatusLabel(stepDetails.step.status)}</span>
-                      <strong>{stepDetails.step.department?.name || 'Department'} · Step {stepDetails.step.sequence}</strong>
+                      <strong>{stepDetails.step.department?.name || 'Department'}</strong>
                       <span>{stepDetails.order.customerName || 'Customer not specified'} · {stepDetails.order.service || 'Product not specified'}</span>
                     </div>
                     {isStepOverdue({ ...stepDetails.step, order: stepDetails.order }) && (
@@ -1906,29 +1907,57 @@ function StaffApp() {
                       <div className={`staff-update-stage ${selectedStepCompleted ? 'is-complete' : submittingSelectedStep ? 'is-active' : ''}`}><b>3</b><span><strong>Complete step</strong><small>{selectedStepCompleted ? 'Served. The next department can start.' : 'Completing this step releases the next department.'}</small></span></div>
                     </section>
                     <dl>
-                      <div><dt>Service / product</dt><dd>{stepDetails.order.service || 'Not specified'}</dd></div>
-                      <div><dt>Priority</dt><dd>{stepDetails.order.priority}</dd></div>
-                      <div><dt>Due date</dt><dd>{formatDueDate(stepDetails.order.dueDate)}</dd></div>
                       <div><dt>Current department</dt><dd>{stepDetails.order.currentDepartment || stepDetails.step.department?.name || 'Not assigned'}</dd></div>
-                      {stepDetails.order.createdOn && <div><dt>Created</dt><dd>{formatCreatedDate(stepDetails.order.createdOn)}</dd></div>}
                       {stepDetails.order.assignedDepartments.length > 0 && <div><dt>Production route</dt><dd>{stepDetails.order.assignedDepartments.join(' · ')}</dd></div>}
                     </dl>
                   </section>
                   <section className="form-section staff-material-pov">
                     <h3>Materials</h3>
-                    {stepDetails.items.length > 0 && (
+                    {stepDetails.bomMaterials && stepDetails.bomMaterials.length > 0 ? (
                       <div className="staff-order-items-table-wrap">
                         <table className="staff-order-items-table">
-                          <thead><tr><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Item</th></tr></thead>
+                          <thead>
+                            <tr>
+                              <th scope="col">Department</th>
+                              <th scope="col">Material</th>
+                              <th scope="col">Description</th>
+                              <th scope="col">Qty / Unit</th>
+                              <th scope="col">Wastage %</th>
+                              <th scope="col">Total Needed</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {stepDetails.bomMaterials.map((mat, index) => (
+                              <tr key={index}>
+                                <td>{mat.section ? mat.section.charAt(0).toUpperCase() + mat.section.slice(1) : '—'}</td>
+                                <td><strong>{mat.materialName || '—'}</strong></td>
+                                <td>{mat.specification || '—'}</td>
+                                <td>{mat.qtyPerUnit ?? '—'}</td>
+                                <td>{mat.wastagePct != null ? `${mat.wastagePct}%` : '0%'}</td>
+                                <td><strong>{mat.totalNeeded != null ? `${mat.totalNeeded} ${mat.unit || ''}`.trim() : '—'}</strong></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : stepDetails.items.length > 0 ? (
+                      <div className="staff-order-items-table-wrap">
+                        <table className="staff-order-items-table">
+                          <thead><tr><th scope="col">Section</th><th scope="col">Material</th><th scope="col">Description</th><th scope="col">Qty / Unit</th><th scope="col">Wastage %</th><th scope="col">Total Needed</th></tr></thead>
                           <tbody>{stepDetails.items.map((item, index) => (
                             <tr key={`${item.item_index ?? index}-${item.item}`}>
-                              <td>{item.quantity || '—'}</td>
+                              <td>{item.section || '—'}</td>
+                              <td><strong>{item.item || 'Item'}</strong></td>
                               <td>{item.unit || '—'}</td>
-                              <td>{item.item || 'Item'}</td>
+                              <td>{item.quantity || '—'}</td>
+                              <td>{item.wastagePct != null ? `${item.wastagePct}%` : '0%'}</td>
+                              <td><strong>{item.totalNeeded != null ? `${item.totalNeeded} ${item.unit || ''}`.trim() : `${item.quantity || '—'} ${item.unit || ''}`.trim()}</strong></td>
                             </tr>
                           ))}</tbody>
                         </table>
                       </div>
+                    ) : (
+                      <p style={{ color: 'var(--muted)', fontSize: '.8rem', margin: 0 }}>No materials listed for this Job Order.</p>
                     )}
                     {stepDetails.order.materialPov?.description && <p>{stepDetails.order.materialPov.description}</p>}
                   </section>
@@ -2000,7 +2029,7 @@ function StaffApp() {
                   </span>
                   <span className="modal-spacer" />
                   {['Pending', 'Needs Redo'].includes(stepDetails.step.status) && (
-                    <button className="button button-primary" type="button" onClick={handleStartStep} disabled={actionPending || !staffData.profile.is_active}>
+                    <button className="button button-primary" type="button" onClick={() => setConfirmStartWorkStepId(stepDetails.step.id)} disabled={actionPending || !staffData.profile.is_active}>
                       {actionPending ? 'Starting…' : stepDetails.step.status === 'Needs Redo' ? 'Start redo work' : 'Start work'}
                     </button>
                   )}
@@ -2021,6 +2050,34 @@ function StaffApp() {
         </div>
       )}
       <AppAlert message={staffAlert?.[0]} tone={staffAlert?.[2]} onClose={() => staffAlert?.[1]('')} />
+
+      {/* ── Start Work review reminder modal ─────────────────── */}
+      {confirmStartWorkStepId && (
+        <div className="app-alert-backdrop" role="presentation">
+          <section className="app-alert app-alert-success" role="alertdialog" aria-modal="true" aria-labelledby="start-work-alert-title">
+            <div className="app-alert-copy">
+              <h2 id="start-work-alert-title">Before you start</h2>
+              <p>Before you start your work, review your materials.</p>
+            </div>
+            <button className="app-alert-close" type="button" aria-label="Cancel" onClick={() => setConfirmStartWorkStepId('')}>×</button>
+            <div className="app-alert-actions">
+              <button className="button" type="button" onClick={() => setConfirmStartWorkStepId('')}>Cancel</button>
+              <button
+                className="button button-primary"
+                type="button"
+                disabled={actionPending}
+                autoFocus
+                onClick={() => {
+                  setConfirmStartWorkStepId('')
+                  handleStartStep()
+                }}
+              >
+                {actionPending ? 'Starting…' : 'Okay, start work'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

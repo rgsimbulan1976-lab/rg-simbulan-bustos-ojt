@@ -28,7 +28,7 @@ export function loadWorkspace() {
 }
 
 // Kept for the existing dashboard API. Supabase is now the persistence layer.
-export function saveWorkspace() {}
+export function saveWorkspace() { }
 
 export function formatMoney(value) {
   return new Intl.NumberFormat('en-PH', {
@@ -77,11 +77,16 @@ export function compareOrders(left, right, sortBy) {
 
 export function nextOrderNumber(orders, prefix = 'JO') {
   const year = new Date().getFullYear()
+  const shortYear = String(year).slice(2) // "2026" → "26"
+  const yearPrefix = `${prefix.toUpperCase()}-${shortYear}-`
+  // Only count orders that match the current year's format to avoid
+  // legacy numbers (e.g. "2023000") inflating the sequence.
   const latest = orders.reduce((max, order) => {
-    const match = order.number?.match(/(\d{4})$/)
+    if (!order.number?.startsWith(yearPrefix)) return max
+    const match = order.number.match(/(\d{4,})$/)
     return match ? Math.max(max, Number(match[1])) : max
   }, 0)
-  return `${prefix.toUpperCase()}-${year}-${String(latest + 1).padStart(4, '0')}`
+  return `${yearPrefix}${String(latest + 1).padStart(4, '0')}`
 }
 
 export function todayISO() {
